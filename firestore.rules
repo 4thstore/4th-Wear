@@ -1,0 +1,139 @@
+// 4th: Firestore rules
+// الطلبات مفيهاش أي حد للتكرار أو وقت انتظار: نفس الرقم يقدر يبعت أي عدد من الطلبات.
+// (الكوبون لسه لمرة واحدة لكل رقم موبايل، وده منفصل عن الطلبات.)
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // الأدمن: مسجل دخول بجوجل، إيميله متحقق، وموجود في collection admins
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
+    }
+
+    // الأدمنز: أي أدمن يقدر يضيف أدمن جديد (role = admin بس).
+    // مفيش تعديل خالص، والأونر ما ينفعش يتشال، ومحدش يقدر يشيل نفسه.
+    match /admins/{email} {
+      allow read: if isAdmin()
+        || (request.auth != null && request.auth.token.email.lower() == email);
+      allow create: if isAdmin() && request.resource.data.role == 'admin';
+      allow update: if false;
+      allow delete: if isAdmin()
+        && resource.data.role != 'owner'
+        && request.auth.token.email.lower() != email;
+    }
+
+    // القطع: الزائر يقرا المفعّلة بس (active == true). الأدمن يشوف الكل ويعدل.
+    // مهم: الموقع بيستعلم بـ where("active","==",true)، وأي قطعة من غير الحقل ده هتفضل مخفية.
+    match /products/{id} {
+      allow read: if resource.data.get('active', false) == true || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /collections/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /offers/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /settings/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // الكوبونات: الزائر يقرا كود واحد لو عارفه (get)، مفيش list. الأدمن بس يضيف ويعدل ويحذف.
+    match /coupons/{code} {
+      allow get: if true;
+      allow list, write: if isAdmin();
+    }
+
+    // استخدام الكوبون: مرة واحدة لكل رقم موبايل. بيتكتب مع الطلب في نفس الـ batch.
+    // الأدمن بيمسحه لو الطلب اتلغى أو رجع، فالعميل يقدر يستخدم الكود تاني.
+    match /couponUse/{id} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if id.matches('[A-Z0-9_-]{2,30}_01[0125][0-9]{8}')
+        && request.resource.data.keys().hasOnly(['orderNo', 'at'])
+        && request.resource.data.at == request.time
+        && existsAfter(/databases/$(database)/documents/orders/$(request.resource.data.orderNo));
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // تتبع الطلب: العميل يقرا مستند واحد (get) لو عارف رقم الطلب + الموبايل.
+    // الإنشاء مسموح بس مع طلب حقيقي في نفس الـ batch، والتحديث للأدمن بس.
+    // ملخص الطلب اللي بيظهر للعميل في صفحة التتبع: لازم يطابق الطلب نفسه بالظبط.
+    function trackSummaryOk(t, o) {
+      return t.get('items', o.items) == o.items
+        && t.get('itemsCount', o.itemsCount) == o.itemsCount
+        && t.get('subtotal', o.subtotal) == o.subtotal
+        && t.get('shipping', o.shipping) == o.shipping
+        && t.get('total', o.total) == o.total
+        && t.get('discount', o.get('discount', 0)) == o.get('discount', 0);
+    }
+
+    match /tracking/{id} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isAdmin() || (
+        id.matches('4TH-[0-9]{8}-[A-Z0-9]{4}_01[0125][0-9]{8}')
+        && request.resource.data.keys().hasOnly(['orderNo', 'status', 'updatedAt', 'items', 'itemsCount', 'subtotal', 'shipping', 'discount', 'total'])
+        && request.resource.data.orderNo == id.split('_')[0]
+        && request.resource.data.status == 'new'
+        && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/orders/$(id.split('_')[0])).data.customer.phone == id.split('_')[1]
+        && trackSummaryOk(request.resource.data, getAfter(/databases/$(database)/documents/orders/$(id.split('_')[0])).data)
+      );
+      allow update, delete: if isAdmin();
+    }
+
+    // شكل الطلب المسموح بيه من الزائر (نفس الحقول اللي firebase.js بيبعتها)
+    function validOrder(d, id) {
+      return d.keys().hasOnly([
+          'orderNo', 'status', 'stockDeducted', 'customer', 'items',
+          'itemsCount', 'subtotal', 'shipping', 'total', 'coupon', 'discount',
+          'createdAt', 'updatedAt'
+        ])
+        && d.status == 'new'
+        && d.stockDeducted == false
+        && d.orderNo is string && d.orderNo == id
+        && d.orderNo.matches('4TH-[0-9]{8}-[A-Z0-9]{4}')
+        && d.customer.keys().hasOnly(['name', 'phone', 'governorate', 'address', 'notes'])
+        && d.customer.name is string
+        && d.customer.name.size() > 0 && d.customer.name.size() <= 80
+        && d.customer.phone is string
+        && d.customer.phone.matches('01[0125][0-9]{8}')
+        && d.customer.governorate is string
+        && d.customer.governorate.size() > 0 && d.customer.governorate.size() <= 40
+        && d.customer.address is string
+        && d.customer.address.size() > 0 && d.customer.address.size() <= 300
+        && d.customer.notes is string && d.customer.notes.size() <= 300
+        && d.items is list && d.items.size() > 0 && d.items.size() <= 30
+        && d.itemsCount is number && d.itemsCount > 0 && d.itemsCount <= 200
+        && d.subtotal is number && d.subtotal >= 0
+        && d.shipping is number && d.shipping >= 0
+        && d.total is number
+        && ('coupon' in d
+              ? (d.coupon is string
+                  && d.coupon.matches('[A-Z0-9_-]{2,30}')
+                  && get(/databases/$(database)/documents/coupons/$(d.coupon)).data.active == true
+                  && existsAfter(/databases/$(database)/documents/couponUse/$(d.coupon + '_' + d.customer.phone))
+                  && d.discount is number && d.discount > 0 && d.discount <= d.subtotal
+                  && d.total == d.subtotal - d.discount + d.shipping)
+              : (!('discount' in d) && d.total == d.subtotal + d.shipping))
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    // الطلبات: الزائر يرسل طلب جديد بشكل سليم بس. الأدمن بس يقرأ ويعدل ويحذف.
+    match /orders/{id} {
+      allow create: if validOrder(request.resource.data, id);
+      allow read, update, delete: if isAdmin();
+    }
+  }
+}

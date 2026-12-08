@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <script>
+    // مقدمة الرئيسية: لو هتشتغل، نأجّل حركة الهيرو لحد ما الستارة تتفتح (وفيه تأمين لو حصل خطأ)
+    (function () {
+      try {
+        var home = /(^|\/)(index\.html)?$/.test(location.pathname);
+        var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (home && !reduce && sessionStorage.getItem("4th_intro_played") !== "true") {
+          var h = document.documentElement;
+          h.classList.add("intro-on");
+          setTimeout(function () { h.classList.remove("intro-on","intro-scale","intro-open"); h.style.overflow = ""; var l=document.getElementById("loader"); if(l) l.remove(); }, 8000);
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <script>
+    (function () {
+      try {
+        var l = localStorage.getItem("4th_lang") === "ar" ? "ar" : "en";   // الإنجليزي هو الافتراضي، والعربي بس لو العميل اختاره بنفسه
+        document.documentElement.lang = l === "en" ? "en" : "ar";
+        document.documentElement.dir = l === "en" ? "ltr" : "rtl";
+        if (l === "en") {
+          document.documentElement.classList.add("lang-pending");   // نخفي الصفحة لحظة لحد ما الترجمة تتطبّق (من غير وميض عربي)
+          setTimeout(function () { document.documentElement.classList.remove("lang-pending"); }, 1500);
+        }
+        var t = JSON.parse(localStorage.getItem("4th_theme_v1") || "null");
+        if (t) for (var k in t) document.documentElement.style.setProperty(k, t[k]);
+      } catch (e) {}
+    })();
+  </script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>4th | ملابس وأحذية</title>
+  <meta name="description" content="4th براند ملابس وأحذية للجميع بيجمع بين الراحة والأناقة. هودي وجاكيت وتيشرت، الدفع عند الاستلام وشحن لكل المحافظات." />
+  <meta name="theme-color" content="#241710" />
+  <meta property="og:title" content="4th | ملابس وأحذية" />
+  <meta property="og:description" content="ملابس وأحذية بتجمع بين الراحة والأناقة. الدفع عند الاستلام وشحن لكل المحافظات." />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="images/logo.png" />
+  <meta property="og:url" content="" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta property="og:locale" content="ar_EG" />
+  <link rel="icon" href="images/logo.png" />
+  
+  
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://res.cloudinary.com" crossorigin />
+  <link rel="modulepreload" href="js/shell.js" />
+  <link rel="modulepreload" href="js/firebase.js" />
+  <link rel="modulepreload" href="js/utils.js" />
+  <link rel="modulepreload" href="js/cart.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,800;1,9..144,600;1,9..144,800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;800&family=Reem+Kufi:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <main>
+
+    <!-- الهيرو: مدخل متتابع (الفيديو بقى في المقدمة: js/intro.js) -->
+    <section class="hero" id="top">
+      <div class="hero-bg"></div>
+      <div class="hero-copy">
+        <h1 class="hero-title" dir="ltr" aria-label="Wear Your Force">
+          <span class="ht-a"><i>Wear your</i></span>
+          <span class="ht-b"><i>Force</i></span>
+        </h1>
+        <p class="hero-sub" data-edit="heroSub">ملابس وأحذية بتجمع بين الراحة والأناقة</p>
+        <div class="hero-cta">
+          <a class="btn btn-neon" href="collection.html?c=all">تسوق الآن</a>
+          <a class="btn btn-ghost" href="#collections">استكشف الكوليكشن</a>
+        </div>
+      </div>
+      <div class="hero-mark"><img class="hero-logo" src="images/logo.png" alt="4th" /></div>
+      <div class="scroll-hint" aria-hidden="true"></div>
+    </section>
+
+    <!-- WEAR YOUR FORCE: شريط مربوط بالسكرول (js/motion.js) -->
+    <div class="force-marquee" id="fmStrip" aria-hidden="true"><div class="fm-track" id="fmTrack"></div></div>
+
+    <!-- شريط متحرك: بتتحكم فيه من لوحة التحكم > إضافات الموقع -->
+    <div class="ticker" id="ticker" hidden aria-hidden="true"><div class="ticker-track" id="tickerTrack"></div></div>
+
+    <!-- العروض -->
+    <section class="section" id="offers">
+      <div class="perm-offer reveal">
+        <p data-edit="permanentOffer">اشتري أي قطعتين والشحن مجاني</p>
+      </div>
+      <div class="offers-grid" id="offersGrid"></div>
+    </section>
+
+    <!-- أقسام مختارة (الأكثر مبيعًا / وصل حديثًا): بتتحكم فيها من لوحة التحكم > إضافات الموقع -->
+    <div id="featuredSections"></div>
+
+    <!-- الكوليكشنات -->
+    <section class="section" id="collections">
+      <h2 class="sec-title">الكوليكشنات</h2>
+      <div class="col-stack" id="colGrid">
+        <div class="feat-grid"><div class="p-card sk"><div class="p-img"></div><div class="p-info"><i></i><i></i></div></div><div class="p-card sk"><div class="p-img"></div><div class="p-info"><i></i><i></i></div></div><div class="p-card sk"><div class="p-img"></div><div class="p-info"><i></i><i></i></div></div><div class="p-card sk"><div class="p-img"></div><div class="p-info"><i></i><i></i></div></div></div>
+      </div>
+    </section>
+
+    <!-- آراء العملاء: بتتحكم فيها من لوحة التحكم > إضافات الموقع -->
+    <div id="reviewsSection"></div>
+
+    <!-- من نحن -->
+    <section class="section" id="about">
+      <h2 class="sec-title">من نحن</h2>
+      <div class="about-box reveal">
+        <p data-edit="aboutText">4th براند ملابس وأحذية للجميع، بنختار كل قطعة بعناية عشان تقدّم أناقة عملية تناسب يومك.</p>
+      </div>
+
+    </section>
+
+  </main>
+
+  <script type="module" src="js/home.js"></script>
+  <script type="module" src="js/motion.js"></script>
+
+  <script>
+    // og:url / og:image لازم يبقوا روابط كاملة
+    (function(){var u=location.href.split("#")[0].split("?")[0];var a=document.querySelector('meta[property="og:url"]');if(a)a.content=u;var i=document.querySelector('meta[property="og:image"]');if(i)i.content=new URL("images/logo.png",u).href;})();
+  </script>
+  <script type="module">
+    import { observeReveal } from "./js/utils.js";
+    observeReveal(document);
+  </script>
+
+  <script type="module" src="js/i18n.js"></script>
+
+</body>
+</html>

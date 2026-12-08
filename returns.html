@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <script>
+    (function () {
+      try {
+        var l = localStorage.getItem("4th_lang") || localStorage.getItem("4th_deflang") || "ar";
+        document.documentElement.lang = l === "en" ? "en" : "ar";
+        document.documentElement.dir = l === "en" ? "ltr" : "rtl";
+        var t = JSON.parse(localStorage.getItem("4th_theme_v1") || "null");
+        if (t) for (var k in t) document.documentElement.style.setProperty(k, t[k]);
+      } catch (e) {}
+    })();
+  </script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>الاستبدال والاسترجاع | 4th</title>
+  <meta name="description" content="سياسة الاستبدال والاسترجاع في 4th." />
+  <meta name="theme-color" content="#060608" />
+  <link rel="icon" href="images/logo.png" />
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://res.cloudinary.com" crossorigin />
+  <link rel="modulepreload" href="js/shell.js" />
+  <link rel="modulepreload" href="js/firebase.js" />
+  <link rel="modulepreload" href="js/utils.js" />
+  <link rel="modulepreload" href="js/cart.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&family=Inter:wght@400;600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <style>
+    .cp { max-width: 1200px; margin: 0 auto; padding: 150px 5vw 80px; }
+    .cp-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+    .cp-crumbs a { color: var(--accent); text-decoration: none; }
+    .cp-head { text-align: center; margin: 26px 0 32px; }
+    .cp-head h1 { margin: 0 0 8px; font-size: clamp(28px, 4vw, 42px); font-weight: 900; color: var(--text); }
+    .cp-head p { margin: 0; color: var(--muted); }
+    @media (max-width: 520px) { .cp { padding-top: 130px; } }
+  </style>
+</head>
+<body>
+
+  <main class="cp">
+    <nav class="cp-crumbs" aria-label="breadcrumb">
+      <a href="index.html">الرئيسية</a>
+      <span aria-hidden="true">/</span>
+      <span>الاستبدال والاسترجاع</span>
+    </nav>
+
+    <header class="cp-head">
+      <h1>الاستبدال والاسترجاع</h1>
+      <p>سياسة الاستبدال والاسترجاع في 4th</p>
+    </header>
+
+    <article class="legal">
+      <p>عايزينك تكون راضي عن طلبك. دي سياسة الاستبدال والاسترجاع في 4th.</p>
+
+      <h2>الاستبدال والاسترجاع</h2>
+      <ul>
+        <li>لو القطعة وصلتك فيها عيب أو مش هي اللي طلبتها، بنستبدلها أو بنرجّعلك فلوسك.</li>
+        <li>لو المقاس مش مناسب، تقدر تطلب استبدال خلال <span data-edit="returnsDays">3 أيام</span> من الاستلام.</li>
+        <li>القطعة لازم تكون بحالتها الأصلية ومن غير استخدام أو غسيل.</li>
+      </ul>
+
+      <h2>إزاي تطلب</h2>
+      <p>كلّمنا على واتساب ومعاك رقم الطلب، وهنتفق معاك على ميعاد الاستلام والاستبدال.</p>
+
+      <h2>الشحن</h2>
+      <p>الدفع عند الاستلام، والشحن مجاني لما تطلب العدد المحدد من القطع. مصاريف شحن الاستبدال بنتفق عليها معاك حسب سبب الاستبدال.</p>
+    </article>
+  </main>
+
+  <script type="module">
+    import { initShell } from "./js/shell.js";
+    initShell();
+  </script>
+  <script type="module" src="js/i18n.js"></script>
+
+</body>
+</html>

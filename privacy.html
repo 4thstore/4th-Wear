@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <script>
+    (function () {
+      try {
+        var l = localStorage.getItem("4th_lang") === "ar" ? "ar" : "en";   // الإنجليزي هو الافتراضي، والعربي بس لو العميل اختاره بنفسه
+        document.documentElement.lang = l === "en" ? "en" : "ar";
+        document.documentElement.dir = l === "en" ? "ltr" : "rtl";
+        if (l === "en") {
+          document.documentElement.classList.add("lang-pending");   // نخفي الصفحة لحظة لحد ما الترجمة تتطبّق (من غير وميض عربي)
+          setTimeout(function () { document.documentElement.classList.remove("lang-pending"); }, 1500);
+        }
+        var t = JSON.parse(localStorage.getItem("4th_theme_v1") || "null");
+        if (t) for (var k in t) document.documentElement.style.setProperty(k, t[k]);
+      } catch (e) {}
+    })();
+  </script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>سياسة الخصوصية | 4th</title>
+  <meta name="description" content="سياسة الخصوصية في 4th: البيانات اللي بنجمعها وإزاي بنستخدمها." />
+  <meta name="theme-color" content="#241710" />
+  <link rel="icon" href="images/logo.png" />
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://res.cloudinary.com" crossorigin />
+  <link rel="modulepreload" href="js/shell.js" />
+  <link rel="modulepreload" href="js/firebase.js" />
+  <link rel="modulepreload" href="js/utils.js" />
+  <link rel="modulepreload" href="js/cart.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,800;1,9..144,600;1,9..144,800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;800&family=Reem+Kufi:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <main class="cp">
+    <nav class="cp-crumbs" aria-label="breadcrumb">
+      <a href="index.html">الرئيسية</a>
+      <span aria-hidden="true">/</span>
+      <span>سياسة الخصوصية</span>
+    </nav>
+
+    <header class="cp-head">
+      <h1>سياسة الخصوصية</h1>
+      <p>إيه البيانات اللي بنجمعها وبنستخدمها في إيه</p>
+    </header>
+
+    <article class="legal">
+      <p>بنحترم خصوصيتك. الصفحة دي بتشرح إيه البيانات اللي بنجمعها لما تطلب من 4th، وبنستخدمها في إيه.</p>
+
+      <h2>البيانات اللي بنجمعها</h2>
+      <ul>
+        <li>اسمك ورقم موبايلك والمحافظة والعنوان وأي ملاحظات بتكتبها وقت الطلب.</li>
+        <li>القطع اللي طلبتها وسعرها وحالة الطلب.</li>
+        <li>بيانات بسيطة محفوظة على جهازك (السلة، طلباتك السابقة، اللغة) عشان الموقع يفتكر اختياراتك.</li>
+      </ul>
+
+      <h2>بنستخدمها في إيه</h2>
+      <ul>
+        <li>تجهيز طلبك وشحنه والتواصل معاك بخصوصه.</li>
+        <li>إنك تتابع حالة طلبك من صفحة التتبع.</li>
+        <li>تحسين الموقع، وقياس الإعلانات لو فعّلناها.</li>
+      </ul>
+
+      <h2>مين بيشوف بياناتك</h2>
+      <p>فريق 4th وشركة الشحن اللي بتوصّل طلبك، بالقدر اللازم للتوصيل بس. بنخزّن البيانات على خدمات Google Firebase. مابنبيعش بياناتك لأي جهة.</p>
+
+      <h2>الإعلانات والتتبع</h2>
+      <p>ممكن نستخدم أدوات قياس إعلانات زي Meta Pixel أو TikTok Pixel لو اتفعّلت من لوحة التحكم، وده بيساعدنا نعرف الإعلانات اللي بتشتغل.</p>
+
+      <h2>حقوقك</h2>
+      <p>تقدر تطلب في أي وقت تعديل بياناتك أو مسحها، بالتواصل معانا على واتساب أو من حسابات التواصل الموجودة في الصفحة الرئيسية.</p>
+
+      <p>آخر تحديث للصفحة دي ممكن يتغير، وبننزّل أي تعديل هنا.</p>
+    </article>
+  </main>
+
+  <script type="module">
+    import { initShell } from "./js/shell.js";
+    initShell();
+  </script>
+  <script type="module" src="js/i18n.js"></script>
+
+</body>
+</html>

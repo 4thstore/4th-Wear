@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <script>
+    (function () {
+      try {
+        var l = localStorage.getItem("4th_lang") || localStorage.getItem("4th_deflang") || "ar";
+        document.documentElement.lang = l === "en" ? "en" : "ar";
+        document.documentElement.dir = l === "en" ? "ltr" : "rtl";
+        var t = JSON.parse(localStorage.getItem("4th_theme_v1") || "null");
+        if (t) for (var k in t) document.documentElement.style.setProperty(k, t[k]);
+      } catch (e) {}
+    })();
+  </script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>4th | ملابس وأحذية</title>
+  <meta name="description" content="تسوق ملابس وأحذية من 4th. الدفع عند الاستلام وشحن لكل المحافظات." />
+  <meta name="theme-color" content="#060608" />
+  <link rel="icon" href="images/logo.png" />
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://res.cloudinary.com" crossorigin />
+  <link rel="modulepreload" href="js/shell.js" />
+  <link rel="modulepreload" href="js/firebase.js" />
+  <link rel="modulepreload" href="js/utils.js" />
+  <link rel="modulepreload" href="js/cart.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&family=Inter:wght@400;600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <main class="pp">
+    <nav class="pp-crumbs" aria-label="breadcrumb">
+      <a href="index.html">الرئيسية</a>
+      <span aria-hidden="true">/</span>
+      <a id="ppCrumbCol" href="collection.html?c=all">كل المنتجات</a>
+      <span aria-hidden="true">/</span>
+      <span id="ppCrumbName">...</span>
+    </nav>
+
+    <div id="ppRoot" class="pp-root">
+      <div class="pp-skel pp-skel-img"></div>
+      <div class="pp-skel-info">
+        <div class="pp-skel pp-skel-line" style="width:30%"></div>
+        <div class="pp-skel pp-skel-line" style="width:80%;height:42px"></div>
+        <div class="pp-skel pp-skel-line" style="width:40%"></div>
+        <div class="pp-skel pp-skel-line" style="width:100%;height:90px"></div>
+        <div class="pp-skel pp-skel-line" style="width:100%;height:54px;border-radius:999px"></div>
+      </div>
+    </div>
+
+    <section id="ppRelated" class="section pp-related" hidden>
+      <h2 class="sec-title">قطع تانية ممكن تعجبك</h2>
+      <div id="ppRelatedGrid"></div>
+    </section>
+  </main>
+
+  <!-- شريط الشراء الثابت على الموبايل -->
+  <div class="pp-sticky" id="ppSticky" aria-hidden="true">
+    <div class="pp-sticky-info"><b id="ppStickyName"></b><span id="ppStickyPrice"></span></div>
+    <button class="btn btn-neon" id="ppStickyBtn" type="button" data-pp="add">أضف للسلة</button>
+  </div>
+
+  <!-- عرض الصورة بالحجم الكامل -->
+  <div class="pp-lightbox" id="ppLightbox" aria-hidden="true">
+    <button class="pp-lb-btn close" type="button" data-lb="close" aria-label="اقفل"></button>
+    <button class="pp-lb-btn prev" type="button" data-lb="prev" aria-label="السابق"></button>
+    <img id="ppLbImg" alt="" />
+    <button class="pp-lb-btn next" type="button" data-lb="next" aria-label="التالي"></button>
+    <div class="pp-lb-count" id="ppLbCount"></div>
+  </div>
+
+  <script type="module" src="js/product.js"></script>
+  <script type="module" src="js/i18n.js"></script>
+
+</body>
+</html>

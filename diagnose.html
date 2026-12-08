@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>فحص الموقع | Site diagnostics</title>
+  <style>
+    body{margin:0;padding:28px 16px 60px;background:#1e110a;color:#f2e8da;font:16px/1.7 "IBM Plex Sans Arabic",system-ui,sans-serif}
+    main{max-width:820px;margin:0 auto}
+    h1{font-size:24px;margin:0 0 6px}
+    h2{font-size:17px;margin:30px 0 10px;color:#f5efe6;border-bottom:1px solid #4a3427;padding-bottom:6px}
+    p{color:#b3a28d;margin:0 0 14px}
+    .row{display:flex;gap:12px;align-items:center;padding:10px 14px;margin-bottom:7px;border:1px solid #4a3427;border-radius:12px;background:#2a1911}
+    .row b{font-family:"Plus Jakarta Sans",monospace;direction:ltr;min-width:150px;font-size:14px}
+    .row small{color:#b3a28d;flex:1;overflow-wrap:anywhere}
+    .tag{margin-inline-start:auto;font-weight:800;font-size:12.5px;padding:3px 12px;border-radius:999px;white-space:nowrap}
+    .ok .tag{background:#1d3b2a;color:#5be08a}
+    .old .tag,.warn .tag{background:#4a3416;color:#ffbf5e}
+    .miss .tag,.bad .tag{background:#3d1117;color:#ff7a86}
+    .skip .tag{background:#2c2c33;color:#b9b9c6}
+    .sum{margin:18px 0;padding:14px 16px;border-radius:12px;font-weight:700}
+    .sum.good{background:#1d3b2a;color:#5be08a}
+    .sum.bad{background:#3d1117;color:#ff9aa4}
+    button{font:inherit;font-weight:700;padding:9px 18px;border-radius:999px;border:0;cursor:pointer;background:#93c5fd;color:#14212B;margin:4px 6px 4px 0}
+    button.alt{background:#362419;color:#f5efe6;border:1px solid #6b4a37}
+    button:disabled{opacity:.5;cursor:default}
+    .bar{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+    code{direction:ltr;unicode-bidi:embed;font-size:13px;color:#93c5fd}
+  </style>
+</head>
+<body>
+<main>
+  <h1>فحص الموقع <small style="color:#b3a28d;font-weight:400">/ Site diagnostics</small></h1>
+  <p>بتفحص الملفات، التحقق من رقم الموبايل، اتصال Firebase وقواعد Firestore (كزائر)، وتسجيل دخول الأدمن. افتحها من نفس رابط موقعك.</p>
+
+  <div class="bar">
+    <button id="runAll" type="button">إعادة الفحص</button>
+    <button id="signIn" class="alt" type="button">دخول بجوجل (لفحص صلاحيات الأدمن)</button>
+    <button id="testOrder" class="alt" type="button">إرسال طلب تجريبي كامل</button>
+  </div>
+  <div id="sum" class="sum" hidden></div>
+
+  <h2>1) الملفات / Files</h2><div id="files"></div>
+  <h2>2) رقم الموبايل / Phone validation</h2><div id="phones"></div>
+  <h2>3) Firebase (زائر / guest)</h2><div id="guest"></div>
+  <h2>4) قواعد الأمان / Security rules</h2><div id="rules"></div>
+  <h2>5) الأدمن / Admin</h2><div id="admin"></div>
+  <h2>6) طلب تجريبي / End-to-end test order</h2><div id="e2e"></div>
+</main>
+
+<script type="module">
+  import { db, preloadAuth, onUser, loginWithGoogle, checkIsAdmin, createOrder } from "./js/firebase.js";
+  import { normPhone, PHONE_RE } from "./js/utils.js";
+  import {
+    collection, doc, getDoc, getDocs, setDoc, deleteDoc, query, where, limit, serverTimestamp
+  } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  const $ = id => document.getElementById(id);
+  const stats = { bad: 0, warn: 0 };
+  let currentUser = null, isAdmin = false;
+
+  function row(box, name, cls, tag, note) {
+    if (cls === "bad" || cls === "miss" || cls === "old") stats.bad++;
+    if (cls === "warn") stats.warn++;
+    const d = document.createElement("div");
+    d.className = "row " + cls;
+    d.innerHTML = "<b></b><small></small><span class='tag'></span>";
+    d.children[0].textContent = name; d.children[1].textContent = note || ""; d.children[2].textContent = tag;
+    $(box).appendChild(d);
+  }
+  const code = e => (e && (e.code || e.message)) || String(e);
+  const denied = e => e && e.code === "permission-denied";
+
+  /* ---------- 1) الملفات ---------- */
+  const FILES = [
+    ["index.html", 'id="ticker"', "الصفحة الرئيسية"],
+    ["collection.html", "theme-color", "صفحة الكوليكشن"],
+    ["product.html", "ppRoot", "صفحة القطعة"],
+    ["track.html", "trackForm", "تتبع الطلب"],
+    ["admin.html", "plinkAll", "لوحة التحكم"],
+    ["css/style.css", "pp-stage", "التصميم"],
+    ["js/firebase.js", "trackingExists", "الطلبات والتتبع"],
+    ["js/cart.js", "cart:add", "السلة"],
+    ["js/shell.js", "PHONE_ERR", "الهيدر والدفع"],
+    ["js/home.js", "railHtml", "الرئيسية"],
+    ["js/rail.js", "initRails", "الصفوف الأفقية"],
+    ["js/collection.js", "legacyP", "صفحة المنتجات"],
+    ["js/product.js", "renderGallery", "صفحة القطعة"],
+    ["js/i18n.js", "lang-btn", "اللغة"],
+    ["js/theme.js", "themeVars", "الألوان"],
+    ["js/track.js", "summaryHtml", "تتبع الطلب"],
+    ["js/utils.js", "isValidPhone", "دوال مساعدة"]
+  ];
+  async function checkFiles() {
+    $("files").innerHTML = "";
+    await Promise.all(FILES.map(async f => {
+      try {
+        const r = await fetch(f[0] + "?_=" + Date.now(), { cache: "no-store" });
+        if (!r.ok) return row("files", f[0], "miss", "مش موجود", f[2]);
+        const t = await r.text();
+        t.indexOf(f[1]) === -1 ? row("files", f[0], "old", "نسخة قديمة", f[2]) : row("files", f[0], "ok", "تمام", f[2]);
+      } catch (e) { row("files", f[0], "miss", "مش موجود", f[2]); }
+    }));
+  }
+
+  /* ---------- 2) الموبايل ---------- */
+  function checkPhones() {
+    $("phones").innerHTML = "";
+    const good = ["01012070513", "010 1207 0513", "010-1207-0513", "+201012070513", "00201012070513", "201012070513",
+      "1012070513", "٠١٠١٢٠٧٠٥١٣", "\u200e01112345678\u200f", "01234567890", "01512345678"];
+    const bad = ["0101207051", "010120705133", "01312345678", "abc", ""];
+    let fail = 0;
+    good.forEach(g => { if (!PHONE_RE.test(normPhone(g))) { fail++; row("phones", JSON.stringify(g), "bad", "اترفض", "لازم يتقبل"); } });
+    bad.forEach(b => { if (PHONE_RE.test(normPhone(b))) { fail++; row("phones", JSON.stringify(b), "bad", "اتقبل", "لازم يترفض"); } });
+    row("phones", "normPhone", fail ? "bad" : "ok", fail ? "فيه أخطاء" : "تمام",
+      `${good.length} صيغة صحيحة اتقبلت و${bad.length} غلط اترفضت · النوع: ${typeof normPhone(1012070513)}`);
+  }
+
+  /* ---------- 3) Firebase كزائر ---------- */
+  async function checkGuest() {
+    $("guest").innerHTML = "";
+    const t = async (name, fn, note) => {
+      try { const r = await fn(); row("guest", name, "ok", "تمام", r || note); }
+      catch (e) { row("guest", name, "bad", denied(e) ? "ممنوع" : "فشل", code(e) + " — راجع firestore.rules / النت"); }
+    };
+    await t("products (active)", async () => (await getDocs(query(collection(db, "products"), where("active", "==", true)))).size + " قطعة ظاهرة");
+    await t("collections", async () => (await getDocs(collection(db, "collections"))).size + " كوليكشن");
+    await t("offers", async () => (await getDocs(collection(db, "offers"))).size + " عرض");
+    await t("settings/site", async () => (await getDoc(doc(db, "settings", "site"))).exists() ? "موجود" : "مش موجود (هيستخدم الافتراضي)");
+    await t("coupons/{code}", async () => { await getDoc(doc(db, "coupons", "DIAG-NOPE-000")); return "القراءة بالكود مسموحة"; });
+    await t("tracking/{id}", async () => { await getDoc(doc(db, "tracking", "4TH-00000000-AAAA_01000000000")); return "القراءة بالرقم مسموحة"; });
+    await t("couponUse/{id}", async () => { await getDoc(doc(db, "couponUse", "DIAG-NOPE-000_01000000000")); return "القراءة مسموحة"; });
+    // منتجات من غير active: لازم تتحمّل كل المنتجات المفعّلة بس
+    try {
+      const all = await getDocs(query(collection(db, "products"), where("active", "==", true), limit(1)));
+      if (all.empty) row("guest", "products", "warn", "فاضي", "مفيش ولا قطعة active:true. لو عندك قطع تأكد إنها مفعّلة.");
+    } catch (e) {}
+  }
+
+  /* ---------- 4) القواعد: لازم الممنوع يتمنع ---------- */
+  async function checkRules() {
+    $("rules").innerHTML = "";
+    const mustDeny = async (name, fn, why) => {
+      try { await fn(); row("rules", name, "bad", "مفتوح!", "الزائر قدر يعملها. " + why); }
+      catch (e) { denied(e) ? row("rules", name, "ok", "محمي", why) : row("rules", name, "warn", "خطأ تاني", code(e)); }
+    };
+    if (isAdmin) { row("rules", "فحص الزائر", "skip", "اتخطى", "أنت داخل كأدمن: اعمل Logout وافتح الصفحة تاني لفحص الحماية كزائر"); return; }
+    await mustDeny("orders (read)", () => getDocs(query(collection(db, "orders"), limit(1))), "الزائر مايقراش الطلبات");
+    await mustDeny("coupons (list)", () => getDocs(collection(db, "coupons")), "مفيش عرض لقايمة الكوبونات");
+    await mustDeny("tracking (list)", () => getDocs(collection(db, "tracking")), "مفيش عرض لقايمة التتبع");
+    await mustDeny("admins (read)", () => getDocs(collection(db, "admins")), "قايمة الأدمنز خاصة");
+    await mustDeny("products (write)", () => setDoc(doc(db, "products", "diag-test"), { x: 1 }), "الكتابة للأدمن بس");
+    await mustDeny("orders (junk create)", () => setDoc(doc(db, "orders", "4TH-00000000-AAAA"), { junk: true }), "الطلب لازم يطابق الشكل المسموح");
+  }
+
+  /* ---------- 5) الأدمن ---------- */
+  async function checkAdmin() {
+    $("admin").innerHTML = "";
+    const host = location.hostname || "(file)";
+    row("admin", "authDomain", "ok", "th-7eb14.firebaseapp.com", "لو الدخول بجوجل فشل بـ unauthorized-domain ضيف " + host + " في Authentication > Settings > Authorized domains");
+    try { await preloadAuth(); row("admin", "firebase-auth", "ok", "اتحمّل", "مكتبة الدخول شغالة"); }
+    catch (e) { row("admin", "firebase-auth", "bad", "فشل", code(e)); return; }
+
+    if (!currentUser) { row("admin", "الدخول", "skip", "مش داخل", "اضغط \"دخول بجوجل\" لفحص صلاحيات الأدمن"); return; }
+    row("admin", "المستخدم", "ok", "داخل", currentUser.email + (currentUser.emailVerified ? "" : " (الإيميل مش متأكد منه)"));
+    isAdmin = await checkIsAdmin(currentUser);
+    row("admin", "admins/" + (currentUser.email || "").toLowerCase(), isAdmin ? "ok" : "bad", isAdmin ? "أدمن" : "مش أدمن", isAdmin ? "" : "ضيف الإيميل ده في Firestore > admins (Document ID = الإيميل بحروف صغيرة، role = owner/admin)");
+    if (!isAdmin) return;
+
+    const t = async (name, fn) => {
+      try { row("admin", name, "ok", "تمام", await fn()); }
+      catch (e) { row("admin", name, "bad", denied(e) ? "ممنوع" : "فشل", code(e)); }
+    };
+    await t("orders (read)", async () => (await getDocs(query(collection(db, "orders"), limit(50)))).size + " طلب (آخر 50)");
+    await t("products (all)", async () => {
+      const s = await getDocs(collection(db, "products"));
+      const noActive = s.docs.filter(d => typeof d.data().active !== "boolean").length;
+      return s.size + " قطعة" + (noActive ? ` — تحذير: ${noActive} قطعة من غير حقل active (مخفية عن الزوار)` : "");
+    });
+    await t("collections", async () => {
+      const s = await getDocs(collection(db, "collections"));
+      const noG = s.docs.filter(d => !["men", "women", "unisex"].includes(d.data().gender)).length;
+      return s.size + " كوليكشن" + (noG ? ` — ${noG} من غير قسم (هتتحسب رجالي)` : "");
+    });
+    await t("coupons (list)", async () => (await getDocs(collection(db, "coupons"))).size + " كوبون");
+    await t("admins (list)", async () => (await getDocs(collection(db, "admins"))).size + " أدمن");
+  }
+
+  /* ---------- 6) طلب تجريبي كامل ---------- */
+  async function e2e() {
+    $("e2e").innerHTML = "";
+    const btn = $("testOrder"); btn.disabled = true;
+    try {
+      const snap = await getDocs(query(collection(db, "products"), where("active", "==", true)));
+      let pick = null;
+      for (const d of snap.docs) {
+        const p = { id: d.id, ...d.data() };
+        for (const c of p.colors || []) for (const [s, n] of Object.entries(c.stock || {})) if (Number(n) > 0 && !pick) pick = { p, c, s };
+      }
+      if (!pick) { row("e2e", "منتج", "bad", "مفيش مخزون", "محتاج قطعة active ليها مخزون عشان نجرب"); return; }
+      row("e2e", "المنتج", "ok", pick.p.name, `${pick.c.name} / ${pick.s}`);
+
+      const phone = "01000000000";
+      const items = [{ productId: pick.p.id, name: pick.p.name, code: pick.p.code || "", colorName: pick.c.name, size: pick.s, price: Number(pick.p.price) || 0, qty: 1, key: "diag" }];
+      const res = await createOrder({ customer: { name: "TEST - فحص النظام", phone, governorate: "القاهرة", address: "طلب تجريبي من diagnose.html", notes: "" }, items, settings: {}, coupon: null });
+      row("e2e", "إرسال الطلب", "ok", "اتحفظ", res.orderNo + " (الإجمالي " + res.total + ")");
+
+      const tr = await getDoc(doc(db, "tracking", `${res.orderNo}_${phone}`));
+      row("e2e", "التتبع", tr.exists() ? "ok" : "bad", tr.exists() ? "تمام" : "مش موجود", tr.exists() ? `الحالة: ${tr.data().status} · قطع: ${(tr.data().items || []).length} · إجمالي: ${tr.data().total}` : "");
+
+      if (isAdmin) {
+        const o = await getDoc(doc(db, "orders", res.orderNo));
+        row("e2e", "ظهور الطلب للأدمن", o.exists() ? "ok" : "bad", o.exists() ? "ظاهر" : "مش ظاهر", o.exists() ? "اتقرا من orders" : "");
+        await deleteDoc(doc(db, "orders", res.orderNo)); await deleteDoc(doc(db, "tracking", `${res.orderNo}_${phone}`));
+        row("e2e", "تنظيف", "ok", "اتمسح", "الطلب التجريبي اتشال");
+      } else {
+        row("e2e", "ظهور الطلب للأدمن", "warn", "شوفه يدويًا", "افتح admin.html: لازم تلاقي الطلب " + res.orderNo + " فوق في الطلبات. بعدها احذفه أو ارشّفه.");
+      }
+    } catch (e) {
+      row("e2e", "الطلب", "bad", "فشل", code(e) + (denied(e) ? " — القواعد رفضت الطلب. تأكد إنك نشرت آخر firestore.rules" : ""));
+    } finally { btn.disabled = false; summary(); }
+  }
+
+  function summary() {
+    const s = $("sum"); s.hidden = false;
+    s.className = "sum " + (stats.bad ? "bad" : "good");
+    s.textContent = stats.bad
+      ? `فيه ${stats.bad} مشكلة (الصفوف الحمراء/الصفراء الغامقة). صلّحها واعمل Ctrl+Shift+R وأعد الفحص.`
+      : `كل حاجة تمام${stats.warn ? ` (مع ${stats.warn} تنبيه)` : ""}.`;
+  }
+
+  async function runAll() {
+    stats.bad = 0; stats.warn = 0;
+    await checkFiles(); checkPhones();
+    await checkAdmin();           // الأول عشان نعرف أدمن ولا زائر
+    await checkGuest(); await checkRules();
+    summary();
+  }
+
+  $("runAll").onclick = runAll;
+  $("testOrder").onclick = () => { if (confirm("هيتبعت طلب تجريبي حقيقي (باسم TEST). لو مش أدمن لازم تحذفه من لوحة التحكم. تكمّل؟")) e2e(); };
+  $("signIn").onclick = async () => { try { await loginWithGoogle(); } catch (e) { alert("فشل الدخول: " + code(e)); } };
+
+  let first = true;
+  onUser(async u => {
+    const was = currentUser ? currentUser.uid : null, now = u ? u.uid : null;
+    currentUser = u;
+    if (first) { first = false; if (!u) return; }
+    if (now !== was) await runAll();
+  });
+  runAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <script>
+    (function () {
+      try {
+        var l = localStorage.getItem("4th_lang") === "ar" ? "ar" : "en";   // الإنجليزي هو الافتراضي، والعربي بس لو العميل اختاره بنفسه
+        document.documentElement.lang = l === "en" ? "en" : "ar";
+        document.documentElement.dir = l === "en" ? "ltr" : "rtl";
+        if (l === "en") {
+          document.documentElement.classList.add("lang-pending");   // نخفي الصفحة لحظة لحد ما الترجمة تتطبّق (من غير وميض عربي)
+          setTimeout(function () { document.documentElement.classList.remove("lang-pending"); }, 1500);
+        }
+        var t = JSON.parse(localStorage.getItem("4th_theme_v1") || "null");
+        if (t) for (var k in t) document.documentElement.style.setProperty(k, t[k]);
+      } catch (e) {}
+    })();
+  </script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>4th | ملابس وأحذية</title>
+  <meta name="description" content="تسوق ملابس وأحذية من 4th: هودي وجاكيت وتيشرت وكوتشي. الدفع عند الاستلام وشحن لكل المحافظات." />
+  <meta name="theme-color" content="#241710" />
+  <link rel="icon" href="images/logo.png" />
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://res.cloudinary.com" crossorigin />
+  <link rel="modulepreload" href="js/shell.js" />
+  <link rel="modulepreload" href="js/firebase.js" />
+  <link rel="modulepreload" href="js/utils.js" />
+  <link rel="modulepreload" href="js/cart.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,800;1,9..144,600;1,9..144,800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;800&family=Reem+Kufi:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <main class="cp">
+    <nav class="cp-crumbs" aria-label="breadcrumb">
+      <a href="index.html">الرئيسية</a>
+      <span aria-hidden="true">/</span>
+      <span id="crumbName">كل المنتجات</span>
+    </nav>
+
+    <header class="cp-head">
+      <h1 id="pageTitle">كل المنتجات</h1>
+      <p id="pageSub">كل القطع المتاحة في 4th</p>
+    </header>
+
+    <div class="cp-tools" id="cpTools">
+      <div class="cp-filters">
+        <button type="button" class="f-chip on" data-filter="all">الكل</button>
+        <button type="button" class="f-chip" data-filter="sale">عليها خصم</button>
+      </div>
+      <div class="cp-sort">
+        <span class="cp-count" id="cpCount"></span>
+        <label for="cpSort">الترتيب</label>
+        <select id="cpSort">
+          <option value="featured">المميزة</option>
+          <option value="low">السعر: من الأقل</option>
+          <option value="high">السعر: من الأعلى</option>
+        </select>
+      </div>
+    </div>
+
+    <p id="emptyMsg" class="cp-empty" hidden></p>
+    <section id="productGrid" class="cp-grid">
+      <div class="p-card sk"><div class="p-img"></div><div class="p-info"><i></i><i></i></div></div><div class="p-card sk"><div class="p-img"></div><div class="p-info"><i></i><i></i></div></div><div class="p-card sk"><div class="p-img"></div><div class="p-info"><i></i><i></i></div></div><div class="p-card sk"><div class="p-img"></div><div class="p-info"><i></i><i></i></div></div>
+    </section>
+  </main>
+
+  <script type="module" src="js/collection.js"></script>
+  <script type="module" src="js/i18n.js"></script>
+
+</body>
+</html>
