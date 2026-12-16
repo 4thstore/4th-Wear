@@ -3,7 +3,7 @@
 import { addToCart } from "./cart.js";
 import { getProducts } from "./shell.js";
 import { sizesFor } from "./firebase.js";
-import { esc } from "./utils.js";
+import { esc, sizeLabel } from "./utils.js";
 
 export function quickHtml(p) {
   const cols = (p && p.colors) || [];
@@ -12,7 +12,7 @@ export function quickHtml(p) {
   if (ci < 0) return "";
   const c = cols[ci];
   const btns = SIZES.filter(s => Number(c.stock[s]) > 0)
-    .map(s => `<button type="button" class="q-size" data-qs data-p="${esc(p.id)}" data-c="${ci}" data-s="${s}" aria-label="${s}">${s}</button>`)
+    .map(s => `<button type="button" class="q-size" data-qs data-p="${esc(p.id)}" data-c="${ci}" data-s="${s}" aria-label="${esc(sizeLabel(s))}">${esc(sizeLabel(s))}</button>`)
     .join("");
   return `<div class="p-quick"><span class="q-lbl">إضافة سريعة</span>${btns}</div>`;
 }

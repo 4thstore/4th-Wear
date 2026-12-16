@@ -3,11 +3,12 @@
 // ============================================================
 //  الإعدادات: غيّر القيمتين دول بس لو غيّرت البوت أو الشات
 // ============================================================
-const TELEGRAM_BOT_TOKEN = "9067546447:AAHXz9rRB_kvh9xeu2c_szXrkXQ_7dLzffQ"; // توكن البوت من @BotFather
-const TELEGRAM_CHAT_ID = "-5132019244";                                         // رقم الشات اللي هيوصله الإشعار
+const TELEGRAM_BOT_TOKEN = "9067546447:AAF3RAgLDuCSctlsx1BXmeO9AxRRwLnokec"; // توكن البوت من @BotFather
+const TELEGRAM_CHAT_ID = "5952867235";                                         // رقم الشات اللي هيوصله الإشعار
 // ============================================================
 
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const sizeTxt = s => (s === "ONE" ? "One Size" : s === "XXL" ? "XXL (2XL)" : s);
 const egp = n => `${Number(n || 0).toLocaleString("en-US")} ج.م`;
 
 function buildMessage(o) {
@@ -24,8 +25,8 @@ function buildMessage(o) {
   if (c.notes) lines.push(`📝 <b>ملاحظات:</b> ${esc(c.notes)}`);
   lines.push(``, `📦 <b>الطلبات:</b>`);
   o.items.forEach((i, n) => {
-    const color = i.colorName ? ` | ${esc(i.colorName)}` : "";
-    lines.push(`${n + 1}. ${esc(i.name)}${color} | مقاس ${esc(i.size)} | ×${i.qty} | ${egp(i.price)}`);
+    const color = i.colorName && i.colorName !== "STD" ? ` | ${esc(i.colorName)}` : "";
+    lines.push(`${n + 1}. ${esc(i.name)}${color} | مقاس ${esc(sizeTxt(i.size))} | ×${i.qty} | ${egp(i.price)}`);
   });
   lines.push(``, `💵 <b>المجموع:</b> ${egp(o.subtotal)}`);
   if (o.coupon && o.discount) lines.push(`🏷 <b>الخصم (${esc(o.coupon)}):</b> -${egp(o.discount)}`);

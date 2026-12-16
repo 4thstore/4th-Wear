@@ -65,7 +65,7 @@
     .input:focus{border-color:var(--neon);box-shadow:0 0 0 3px rgba(var(--accent-rgb),.15)}
     label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#dccdb6;margin-bottom:12px}
     .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
-    .sizes{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+    .sizes{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
     .sizes label{margin:0}
     .inline-form{display:flex;gap:10px;align-items:center}
     .inline-form .input{flex:1}
@@ -148,7 +148,7 @@
       .tab{width:auto}
       .side-foot{margin-top:0;border:0;padding:0;flex-direction:row;align-items:center;flex-wrap:wrap}
       .grid2{grid-template-columns:1fr}
-      .sizes{grid-template-columns:repeat(3,1fr)}
+      .sizes{grid-template-columns:repeat(auto-fill,minmax(76px,1fr))}
       .main{padding:18px}
     }
   </style>
@@ -174,6 +174,7 @@
       <img class="side-logo" src="images/logo.png" alt="4th" />
       <button class="tab active" data-tab="products" type="button">القطع</button>
       <button class="tab" data-tab="collections" type="button">الكوليكشنات</button>
+      <button class="tab" data-tab="navbar" type="button">الأقسام والشريط</button>
       <button class="tab" data-tab="offers" type="button">العروض</button>
       <button class="tab" data-tab="coupons" type="button">الكوبونات</button>
       <button class="tab" data-tab="orders" type="button">الطلبات <span class="badge" id="newCount" hidden></span></button>
@@ -235,6 +236,8 @@
       onSnapshot, writeBatch, runTransaction, serverTimestamp, query, orderBy, limit,
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
+    import { sectionsOf, sectionOfCollection, sectionsOfProduct, collectionNeedsSection, sectionOfValue } from "./js/catalog.js";
+
     window.__adminReady = true;
 
     /* ================= إعدادات ================= */
@@ -250,13 +253,65 @@
     const db = getFirestore(fbApp);
 
     const CLOUD = { name: "khcjksrs", preset: "4th_products" };
-    const APPAREL_SIZES = ["S", "M", "L", "XL", "XXL"];
+    // "XXL" هو نفسه 2XL (المفتاح القديم اتساب عشان المخزون والطلبات القديمة)
+    const APPAREL_SIZES = ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL", "5XL"];
+    const NO_COLOR = "STD";                     // لون داخلي للقطع من غير ألوان (مابيظهرش للعميل)
+    const colLbl = (n) => (n === NO_COLOR ? "—" : n);
+    let curNoColor = false;
+    const ONE_SIZES = ["ONE"];                  // قطع من غير مقاسات: ساعات / عطور / إكسسوارات
+    const sizeLbl = (s) => (s === "ONE" ? "One Size" : s === "XXL" ? "2XL" : s);
+    const NOSIZE_RE = /watch|perfume|fragrance|cologne|accessor|wallet|belt|sunglass|ساع[ةات]|عطر|عطور|اكسسوار|إكسسوار|أكسسوار/i;
+    const NOSIZE_NAME_RE = /perfume|fragrance|cologne|\bwatch(?!\s*cap)\b|عطر|عطور|ساع[ةات]/i;
+    const isNoSize = (p) => {
+      if (!p) return false;
+      if (p.noSize === false) return false;
+      if (p.noSize === true || p.sizeExempt === true || p.oneSize === true) return true;
+      const t = String(p.sizeType || "").toLowerCase();
+      if (["none", "nosize", "onesize", "one"].includes(t)) return true;
+      if (t === "shoes") return false;
+      return NOSIZE_RE.test([p.category, p.type, p.productType, ...(Array.isArray(p.tags) ? p.tags : [p.tags])].filter(Boolean).join(" ")) || NOSIZE_NAME_RE.test(String(p.name || ""));
+    };
+    // مخزون قديم تحت S/M/L لقطعة من غير مقاسات → بيتجمع تحت ONE
+    const normStock = (p) => {
+      if (!p || !isNoSize(p) || !Array.isArray(p.colors)) return p;
+      return { ...p, colors: p.colors.map((c) => {
+        const st = (c && c.stock) || {};
+        if (st.ONE !== undefined) return c;
+        return { ...c, stock: { ...st, ONE: Object.values(st).reduce((x, v) => x + (Number(v) || 0), 0) } };
+      }) };
+    };
     const SHOE_SIZES = ["39", "40", "41", "42", "43", "44", "45"];
     let curSizeType = "apparel";               // بيتغيّر مع اختيار "نوع المقاسات" في فورم القطعة
-    const sizesNow = () => (curSizeType === "shoes" ? SHOE_SIZES : APPAREL_SIZES);
-    const SIZES_ALL = [...APPAREL_SIZES, ...SHOE_SIZES];
-    const GENDER_LBL = { men: "رجالي", women: "حريمي", unisex: "للجنسين" };
-    const gOf = (x) => (x && GENDER_LBL[x.gender] ? x.gender : "men");
+    const sizesNow = () => (curSizeType === "shoes" ? SHOE_SIZES : curSizeType === "none" ? ONE_SIZES : APPAREL_SIZES);
+    const SIZES_ALL = [...APPAREL_SIZES, ...SHOE_SIZES, ...ONE_SIZES];
+    // الأقسام: رجالي / حريمي + أي قسم جديد (settings/site.sections). كل كوليكشن في قسم واحد بس، والقطعة بتتبع كوليكشنها.
+    const secs = () => sectionsOf(state.settings);
+    const secName = (id) => secs().find((s) => s.id === id)?.name || id;
+    const colSec = (c) => sectionOfCollection(c, secs());
+    const prodSec = (p) => [...sectionsOfProduct(p, state.collections, secs())][0] || "men";
+    const secOpts = (cur) => secs().map((s) => `<option value="${esc(s.id)}"${s.id === cur ? " selected" : ""}>${esc(s.name)}</option>`).join("");
+    // الشريط العلوي: settings/site.navBar = ["men","women","all","col:<id>",...]  (الافتراضي: men / women / all)
+    const NAV_SYS = { men: "رجالي (Mens)", women: "حريمي (Women)", all: "كل المنتجات (All products)" };
+    const navKeys = () => {
+      const raw = state.settings && state.settings.navBar;
+      const list = Array.isArray(raw) ? raw : raw && Array.isArray(raw.items) ? raw.items : null;
+      const keys = list ? list.map((x) => (typeof x === "string" ? x : x && x.key)).filter(Boolean) : [];
+      return keys.length ? [...new Set(keys)] : ["men", "women", "all"];
+    };
+    const navLabel = (k) => NAV_SYS[k] || (k.startsWith("sec:") ? secs().find((s) => "sec:" + s.id === k)?.name : null) || (state.collections.find((c) => "col:" + c.id === k)?.name) || null;
+    async function saveNav(keys) {
+      await setDoc(doc(db, "settings", "site"), { navBar: keys }, { merge: true });
+    }
+    // Firestore بيرفض undefined: بننضّف الداتا قبل الحفظ (من غير ما نلمس serverTimestamp وغيره)
+    const stripUndef = (v) => {
+      if (Array.isArray(v)) return v.map(stripUndef);
+      if (v && Object.getPrototypeOf(v) === Object.prototype) {
+        const o = {};
+        for (const k in v) if (v[k] !== undefined) o[k] = stripUndef(v[k]);
+        return o;
+      }
+      return v;
+    };
     const STATUSES = [
       ["new", "جديد"],
       ["confirmed", "تم التأكيد"],
@@ -267,7 +322,7 @@
     ];
     const STATUS_LABEL = Object.fromEntries(STATUSES);
     const TITLES = {
-      products: "القطع", collections: "الكوليكشنات", offers: "العروض",
+      products: "القطع", collections: "الكوليكشنات", navbar: "الأقسام والشريط العلوي", offers: "العروض",
       orders: "الطلبات", coupons: "الكوبونات", settings: "الإعدادات", extras: "إضافات الموقع", admins: "الأدمنز",
     };
 
@@ -426,7 +481,7 @@
         renderList();
       });
       listen(collection(db, "products"), (s) => {
-        state.products = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byOrder);
+        state.products = s.docs.map((d) => normStock({ id: d.id, ...d.data() })).sort(byOrder);
         if (state.tab === "extras") refreshPickers();
         renderList();
       });
@@ -444,6 +499,7 @@
         if (state.tab === "settings") fillSettings();
         applyTheme(themeVars(state.settings.theme?.accent || DEFAULT_ACCENT));
         if (state.tab === "extras") fillExtras();
+        if (["navbar", "collections", "products"].includes(state.tab)) { fillCollections(); renderList(); }
       });
       listen(collection(db, "admins"), (s) => {
         state.admins = s.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -521,7 +577,7 @@
       const rows = state.orders.map((o) => {
         const c = o.customer || {};
         const items = (o.items || [])
-          .map((i) => `${i.name} (${i.colorName}/${i.size}) x${i.qty}`).join(" | ");
+          .map((i) => `${i.name} (${[i.colorName === NO_COLOR ? "" : i.colorName, sizeLbl(i.size)].filter(Boolean).join("/")}) x${i.qty}`).join(" | ");
         return [o.orderNo || o.id, tsToStr(o.createdAt), STATUS_LABEL[o.status] || o.status, c.name, c.phone,
           c.governorate, c.address, c.notes, items, o.subtotal, o.coupon || "", o.discount || 0, o.shipping,
           o.total, o.archived ? "نعم" : ""];
@@ -569,8 +625,10 @@
               <label>اسم القطعة<input id="pName" class="input" required /></label>
               <label>كود القطعة<input id="pCode" class="input" dir="ltr" placeholder="مثلاً UB-001" required /></label>
               <label>الكوليكشن<select id="pCol" class="input"></select></label>
-              <label>القسم<select id="pGender" class="input"><option value="men">رجالي (Men)</option><option value="women">حريمي (Women)</option><option value="unisex">للجنسين (Unisex)</option></select></label>
-              <label>نوع المقاسات<select id="pType" class="input"><option value="apparel">هدوم (S – XXL)</option><option value="shoes">أحذية (39 – 45)</option></select></label>
+              <label>القسم<select id="pGender" class="input"></select></label>
+              <label>ظهور في الصفحة الرئيسية (لو من غير كوليكشن)<select id="pHomeSec" class="input"></select></label>
+              <label>الألوان<select id="pColorMode" class="input"><option value="colors">بألوان</option><option value="none">من غير ألوان (إكسسوارات)</option></select></label>
+              <label>نوع المقاسات<select id="pType" class="input"><option value="apparel">هدوم (XS – 5XL)</option><option value="shoes">أحذية (39 – 45)</option><option value="none">من غير مقاسات (ساعات / عطور / إكسسوارات)</option></select></label>
               <label>السعر (ج.م)<input id="pPrice" type="number" min="1" class="input" required /></label>
               <label>السعر قبل الخصم (اختياري)<input id="pOld" type="number" min="1" class="input" /></label>
               <label>الخامة<input id="pMat" class="input" /></label>
@@ -580,7 +638,7 @@
             <h3 style="margin-top:8px">الألوان والمقاسات</h3>
             <div id="colors"></div>
             <div class="form-actions">
-              <button class="btn-ghost" type="button" data-act="addcolor">+ لون جديد</button>
+              <button class="btn-ghost" type="button" data-act="addcolor" id="addColorBtn">+ لون جديد</button>
             </div>
             <div class="form-actions" style="margin-top:16px">
               <button class="btn" type="submit">حفظ القطعة</button>
@@ -588,7 +646,7 @@
             </div>
           </form>
         </section>
-        <section class="card"><div id="list"></div></section>`,
+        <section class="card"><div id="secChips" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div><div id="list"></div></section>`,
 
       collections: () => `
         <section class="card">
@@ -596,11 +654,48 @@
           <p class="hint">كل كوليكشن بيظهر له قسم في الموقع وزرار في شريط الكوليكشنات.</p>
           <form id="colForm" class="inline-form">
             <input id="colName" class="input" placeholder="مثلاً: الهوديز والسويت شيرت" />
+            <input id="colNameEn" class="input" placeholder="English name (اختياري)" dir="ltr" />
             <select id="colGender" class="input" style="max-width:180px"><option value="men">رجالي</option><option value="women">حريمي</option><option value="unisex">للجنسين</option></select>
+            <label style="display:flex;gap:6px;align-items:center"><input id="colPin" type="checkbox" /> ثبّته في الشريط العلوي</label>
             <button class="btn" type="submit">+ إضافة</button>
           </form>
         </section>
-        <section class="card"><div id="list"></div></section>`,
+        <section class="card"><div id="secChips" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div><div id="list"></div></section>`,
+
+      navbar: () => `
+        <section class="card">
+          <h2>الشريط العلوي</h2>
+          <p class="hint">الشريط بيبدأ بـ Mens / Women / All products. تقدر تضيف أي كوليكشن، ترتّبهم، أو تشيل أي عنصر. التغيير بيظهر في الموقع فورًا.</p>
+          <div id="navList"></div>
+          <div id="list" hidden></div>
+          <div class="inline-form" style="margin-top:14px">
+            <select id="navAddSel" class="input"></select>
+            <button class="btn" type="button" data-act="navAdd">+ ضيف للشريط</button>
+            <button class="btn-ghost" type="button" data-act="navReset">رجوع للافتراضي</button>
+          </div>
+        </section>
+        <section class="card">
+          <h2>الأقسام</h2>
+          <p class="hint">رجالي وحريمي أقسام ثابتة ومنفصلة تمامًا. تقدر تضيف أي قسم جديد (مثلاً أطفال أو إكسسوارات)، وبعدها تضيف كوليكشناته وتثبّته في الشريط.</p>
+          <div id="secList"></div>
+          <form id="secForm" class="inline-form" style="margin-top:12px">
+            <input id="secName" class="input" placeholder="اسم القسم بالعربي: أطفال" />
+            <input id="secNameEn" class="input" placeholder="English: Kids" dir="ltr" />
+            <label style="display:flex;gap:6px;align-items:center"><input id="secPin" type="checkbox" checked /> ثبّته في الشريط</label>
+            <button class="btn" type="submit">+ إضافة قسم</button>
+          </form>
+        </section>
+        <section class="card">
+          <h2>إضافة كوليكشن جديد</h2>
+          <p class="hint">اكتب الاسم بالعربي والإنجليزي، واختار تظهره في الشريط العلوي ولا لأ.</p>
+          <form id="colForm" class="inline-form">
+            <input id="colName" class="input" placeholder="الاسم بالعربي: مثلاً الجاكيتات" />
+            <input id="colNameEn" class="input" placeholder="English name: Jackets" dir="ltr" />
+            <select id="colGender" class="input" style="max-width:180px"><option value="men">رجالي</option><option value="women">حريمي</option><option value="unisex">للجنسين</option></select>
+            <label style="display:flex;gap:6px;align-items:center"><input id="colPin" type="checkbox" checked /> ثبّته في الشريط</label>
+            <button class="btn" type="submit">+ إضافة</button>
+          </form>
+        </section>`,
 
       offers: () => `
         <section class="card">
@@ -781,14 +876,37 @@
     qsa(".tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
     /* ================= الرسم ================= */
+    // بيملا اختيارات القسم والكوليكشن. الكوليكشن بيظهر حسب القسم المختار بس، فمفيش خلط بين الرجالي والحريمي.
     function fillCollections() {
+      const g = $("pGender");
+      if (g) {
+        const cur = g.value || "men";
+        g.innerHTML = secOpts(cur);
+        if (!secs().some((x) => x.id === cur)) g.value = "men";
+        const h = $("pHomeSec");
+        if (h) {
+          const hc = h.value;
+          h.innerHTML = `<option value="">مايظهرش في قسم (في "كل المنتجات" بس)</option>` +
+            secs().map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("") +
+            `<option value="both">رجالي + حريمي</option>`;
+          h.value = hc;
+        }
+      }
       const sel = $("pCol");
-      if (!sel) return;
-      const cur = sel.value;
-      sel.innerHTML =
-        `<option value="">بدون كوليكشن</option>` +
-        state.collections.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
-      sel.value = cur;
+      if (sel) {
+        const cur = sel.value;
+        const sec = g ? g.value : "";
+        const list = state.collections.filter((c) => !sec || colSec(c) === sec);
+        sel.innerHTML =
+          `<option value="">بدون كوليكشن</option>` +
+          list.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+        sel.value = list.some((c) => c.id === cur) ? cur : "";
+      }
+      const cg = $("colGender");
+      if (cg) {
+        const cur = cg.value || "men";
+        cg.innerHTML = secOpts(cur);
+      }
     }
 
     function fillSettings() {
@@ -802,33 +920,90 @@
       $("sShip").value = s.defaultShipping ?? "";
     }
 
+    function renderChips(items, secOf) {
+      const box = $("secChips");
+      if (!box) return;
+      const f = state.secFilter || "all";
+      const chip = (id, name, n) =>
+        `<span class="chip ${f === id ? "ok" : "off"} clickable" data-act="secFilter" data-id="${esc(id)}">${esc(name)} (${n})</span>`;
+      box.innerHTML = chip("all", "الكل", items.length) +
+        secs().map((x) => chip(x.id, x.name, items.filter((i) => secOf(i) === x.id).length)).join("");
+    }
+
     function renderList() {
       const el = $("list");
       if (!el) return;
       const t = state.tab;
+      if (!secs().some((x) => x.id === state.secFilter)) state.secFilter = "all";
+      const inFilter = (sec) => state.secFilter === "all" || sec === state.secFilter;
 
       if (t === "collections") {
-        el.innerHTML = state.collections.map((c) => {
+        renderChips(state.collections, colSec);
+        el.innerHTML = state.collections.filter((c) => inFilter(colSec(c))).map((c) => {
           const n = state.products.filter((p) => p.collectionId === c.id).length;
           return row(
-            `<b>${esc(c.name)}</b><small>${n} قطعة · ${GENDER_LBL[gOf(c)]} · ${c.hidden ? "مخفي عن الموقع" : "ظاهر"}</small>`,
-            `<button class="btn-ghost sm" data-act="colHide" data-id="${c.id}" data-val="${c.hidden ? "1" : ""}">${c.hidden ? "إظهار" : "إخفاء"}</button>
+            `<b>${esc(c.name)}</b><small>${n} قطعة · ${esc(secName(colSec(c)))}${collectionNeedsSection(c, secs()) ? " · ⚠ حدد القسم (دوس زرار القسم)" : ""} · ${c.hidden ? "مخفي عن الموقع (وقطعه كمان)" : "ظاهر"}${c.nameEn ? " · " + esc(c.nameEn) : ""}${navKeys().includes("col:" + c.id) ? " · 📌 في الشريط" : ""}</small>`,
+            `<button class="btn-ghost sm" data-act="colPin" data-id="${c.id}">${navKeys().includes("col:" + c.id) ? "شيل من الشريط" : "ثبّت في الشريط"}</button>
+             <button class="btn-ghost sm" data-act="colHide" data-id="${c.id}" data-val="${c.hidden ? "1" : ""}">${c.hidden ? "إظهار" : "إخفاء"}</button>
              <button class="btn-ghost sm" data-act="colGender" data-id="${c.id}">القسم</button>
+             <button class="btn-ghost sm" data-act="colPromote" data-id="${c.id}">اجعله قسم أساسي</button>
              <button class="btn-ghost sm" data-act="colEdit" data-id="${c.id}">تعديل الاسم</button>
              <button class="btn-danger sm" data-act="colDel" data-id="${c.id}">حذف</button>`
           );
         }).join("") || empty("لسه مفيش كوليكشنات. ضيف أول كوليكشن فوق أو اضغط الزرار الأزرق في تبويب القطع.");
       }
 
+      if (t === "navbar") {
+        const keys = navKeys();
+        el.innerHTML = "";
+        const box = $("navList");
+        if (box) {
+          box.innerHTML = keys.map((k, i) => {
+            const lbl = navLabel(k);
+            const sys = !!NAV_SYS[k];
+            const kind = sys ? "قسم ثابت" : k.startsWith("sec:") ? "قسم" : "كوليكشن";
+            return row(
+              `<b>${esc(lbl || "(كوليكشن محذوف أو مخفي)")}</b><small>${kind}${lbl ? "" : " · هيتجاهله الموقع تلقائيًا"}</small>`,
+              `<button class="btn-ghost sm" data-act="navUp" data-id="${esc(k)}" ${i === 0 ? "disabled" : ""}>▲</button>
+               <button class="btn-ghost sm" data-act="navDown" data-id="${esc(k)}" ${i === keys.length - 1 ? "disabled" : ""}>▼</button>
+               <button class="btn-danger sm" data-act="navRm" data-id="${esc(k)}">شيل</button>`
+            );
+          }).join("");
+        }
+        const sl = $("secList");
+        if (sl) {
+          sl.innerHTML = secs().map((x) => {
+            const nc = state.collections.filter((c) => colSec(c) === x.id).length;
+            return row(
+              `<b>${esc(x.name)}</b><small>${x.nameEn ? esc(x.nameEn) + " · " : ""}${nc} كوليكشن${x.builtin ? " · ثابت" : ""}</small>`,
+              x.builtin ? "" : `<button class="btn-ghost sm" data-act="secEdit" data-id="${esc(x.id)}">تعديل الاسم</button>
+               <button class="btn-danger sm" data-act="secDel" data-id="${esc(x.id)}">حذف</button>`
+            );
+          }).join("");
+        }
+        const sel = $("navAddSel");
+        if (sel) {
+          const opts = [
+            ...Object.keys(NAV_SYS).map((k) => [k, NAV_SYS[k]]),
+            ...secs().filter((x) => !x.builtin).map((x) => ["sec:" + x.id, "قسم: " + x.name]),
+            ...state.collections.filter((c) => !c.hidden).map((c) => ["col:" + c.id, c.name]),
+          ].filter(([k]) => !keys.includes(k));
+          sel.innerHTML = opts.length
+            ? opts.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("")
+            : `<option value="">كل العناصر مضافة</option>`;
+        }
+      }
+
       if (t === "products") {
-        el.innerHTML = state.products.map((p) => {
+        renderChips(state.products, prodSec);
+        el.innerHTML = state.products.filter((p) => inFilter(prodSec(p))).map((p) => {
           const im = p.colors?.[0]?.images?.[0];
           const col = state.collections.find((c) => c.id === p.collectionId);
           const thumb = im
             ? `<img class="thumb-sm" src="${esc(imgUrl(im))}" alt="" />`
             : `<div class="thumb-sm"></div>`;
           return row(
-            `<b>${esc(p.name)}</b><small>${esc(p.code || "بدون كود")} · ${esc(col?.name || "بدون كوليكشن")} · ${money(p.price)}</small>`,
+            `<b>${esc(p.name)}</b><small>${esc(p.code || "بدون كود")} · ${esc(col?.name || "بدون كوليكشن")} · ${esc(secName(prodSec(p)))} · ${money(p.price)}${col?.hidden ? " · ⚠ الكوليكشن مخفي فالقطعة مش ظاهرة" : ""}${p.collectionId && !col ? " · ⚠ الكوليكشن اتحذف" : ""}${p.active === undefined ? " · ⚠ مفيش حقل active" : ""}</small>`,
             `<span class="chip ${p.active ? "ok" : "off"} clickable" data-act="toggle" data-id="${p.id}" data-val="${!!p.active}">${p.active ? "ظاهرة" : "مخفية"}</span>
              <button class="btn-ghost sm" data-act="plink" data-id="${p.id}">نسخ الرابط</button>
              <button class="btn-ghost sm" data-act="edit" data-id="${p.id}">تعديل</button>
@@ -923,8 +1098,8 @@
             ${(o.items || []).map((i) => `
               <tr>
                 <td>${esc(i.name)}<small>${esc(i.code || "")}</small></td>
-                <td>${esc(i.colorName)}</td>
-                <td>${esc(i.size)}</td>
+                <td>${esc(colLbl(i.colorName))}</td>
+                <td>${esc(sizeLbl(i.size))}</td>
                 <td>${Number(i.qty) || 0}</td>
                 <td>${money((Number(i.price) || 0) * (Number(i.qty) || 0))}</td>
               </tr>`).join("")}
@@ -951,6 +1126,16 @@
     }
 
     document.addEventListener("change", (e) => {
+      if (e.target && e.target.id === "pColorMode") {
+        syncColors();
+        curNoColor = e.target.value === "none";
+        if (curNoColor) {
+          colorDraft = [{ ...colorDraft[0], name: NO_COLOR, hex: "#111111" }];
+        } else if (colorDraft[0] && colorDraft[0].name === NO_COLOR) {
+          colorDraft[0] = { ...colorDraft[0], name: "" };
+        }
+        renderColors();
+      }
       if (e.target && e.target.id === "pType") {
         syncColors();               // نحفظ الأرقام الحالية قبل تبديل الشبكة
         curSizeType = e.target.value;
@@ -985,16 +1170,18 @@
       box.innerHTML = colorDraft.map((c, i) => `
         <div class="card-sub color-block" data-i="${i}">
           <div class="cb-head">
-            <strong>اللون ${i + 1}</strong>
-            ${colorDraft.length > 1 ? `<button class="btn-danger sm" type="button" data-act="rmcolor" data-i="${i}">حذف اللون</button>` : ""}
+            <strong>${curNoColor ? "المخزون والصور" : `اللون ${i + 1}`}</strong>
+            ${!curNoColor && colorDraft.length > 1 ? `<button class="btn-danger sm" type="button" data-act="rmcolor" data-i="${i}">حذف اللون</button>` : ""}
           </div>
-          <div class="grid2">
+          ${curNoColor
+            ? `<input class="c-name" type="hidden" value="${NO_COLOR}" /><input class="c-hex" type="hidden" value="#111111" />`
+            : `<div class="grid2">
             <label>اسم اللون<input class="input c-name" value="${esc(c.name)}" placeholder="مثلاً: أسود" /></label>
             <label>الكود اللوني<input class="input c-hex" type="color" value="${esc(c.hex)}" /></label>
-          </div>
+          </div>`}
           <div class="sizes">
             ${sizesNow().map((s) => `
-              <label>${s}<input class="input" type="number" min="0" data-size="${s}" value="${Number(c.stock?.[s]) || 0}" /></label>
+              <label>${s === "ONE" ? "الكمية المتاحة" : s === "XXL" ? "XXL (2XL)" : s}<input class="input" type="number" min="0" data-size="${s}" value="${Number(c.stock?.[s]) || 0}" /></label>
             `).join("")}
           </div>
           <p class="small-note" style="margin:8px 0">الأرقام دي هي الكميات المتاحة لكل مقاس.</p>
@@ -1011,6 +1198,8 @@
           </label>
           ${c.files?.length ? `<small class="small-note">${c.files.length} صورة جاهزة للرفع</small>` : ""}
         </div>`).join("");
+      const addBtn = $("addColorBtn");
+      if (addBtn) addBtn.style.display = curNoColor ? "none" : "";
     }
 
     /* ================= رفع الصور على Cloudinary ================= */
@@ -1036,10 +1225,18 @@
     function fillProductForm(p) {
       $("pName").value = p.name || "";
       $("pCode").value = p.code || "";
+      // لو كوليكشن القطعة اتحذف، مانسيبش الفورم يمسحه بصمت: بنقولك ونكمّل من غير كوليكشن
+      if (p.collectionId && !state.collections.some((c) => c.id === p.collectionId)) {
+        toast("كوليكشن القطعة دي اتحذف. اختار كوليكشن جديد أو سيبها من غير", "error");
+      }
+      $("pGender").value = prodSec(p);
+      fillCollections();                       // الكوليكشنات بتتفلتر على قسم القطعة
       $("pCol").value = p.collectionId || "";
-      $("pGender").value = gOf(p);
-      $("pType").value = p.sizeType === "shoes" ? "shoes" : "apparel";
+      $("pHomeSec").value = p.homeSection === "both" || secs().some((x) => x.id === p.homeSection) ? p.homeSection : "";
+      $("pType").value = isNoSize(p) ? "none" : p.sizeType === "shoes" ? "shoes" : "apparel";
       curSizeType = $("pType").value;
+      curNoColor = (p.colors || []).length === 1 && p.colors[0].name === NO_COLOR || p.noColor === true;
+      $("pColorMode").value = curNoColor ? "none" : "colors";
       $("pPrice").value = p.price || "";
       $("pOld").value = p.oldPrice ?? "";
       $("pMat").value = p.material || "";
@@ -1050,6 +1247,8 @@
       const p = state.products.find((x) => x.id === id);
       if (!p) return;
       editingId = id;
+      state.secFilter = prodSec(p);          // بنعرض قسم القطعة بس في القايمة
+      renderList();
       $("pFormTitle").textContent = `تعديل: ${p.name}`;
       fillProductForm(p);
       colorDraft = (p.colors || []).map((c) => ({
@@ -1070,7 +1269,9 @@
       if (!f) return;
       f.reset();
       curSizeType = "apparel";
+      curNoColor = false;
       $("pFormTitle").textContent = "إضافة قطعة جديدة";
+      fillCollections();
       colorDraft = [blankColor()];
       renderColors();
     }
@@ -1090,11 +1291,12 @@
       const dup = state.products.find(
         (p) => (p.code || "").toUpperCase() === code && p.id !== editingId
       );
-      if (dup) throw new Error("الكود ده مستخدم قبل كده لقطعة تانية");
+      // الكود مابقاش فريد إجباري: القطع بتتعرف بالـ id مش بالكود، فنفس الكود ينفع يتكرر (مثلاً نفس الموديل بأكتر من نوع)
       if (!colorDraft.length) throw new Error("ضيف لون واحد على الأقل");
+      if (curNoColor) colorDraft = [{ ...colorDraft[0], name: NO_COLOR, hex: "#111111" }];
       if (colorDraft.some((c) => !c.name)) throw new Error("اكتب اسم كل لون");
       if (colorDraft.some((c) => (c.images?.length || 0) + (c.files?.length || 0) === 0))
-        throw new Error("ضيف صورة واحدة على الأقل لكل لون");
+        throw new Error(curNoColor ? "ضيف صورة واحدة على الأقل" : "ضيف صورة واحدة على الأقل لكل لون");
 
       btn.disabled = true;
       btn.textContent = "جاري الرفع والحفظ...";
@@ -1115,8 +1317,14 @@
           name,
           code,
           collectionId: $("pCol").value || null,
-          gender: $("pGender").value,
+          homeSection: $("pCol").value ? "" : $("pHomeSec").value,
+          gender: (() => {
+            const c = state.collections.find((x) => x.id === $("pCol").value);
+            return c ? colSec(c) : $("pGender").value;      // القطعة بتتبع قسم كوليكشنها دايمًا
+          })(),
           sizeType: $("pType").value,
+          noSize: $("pType").value === "none",
+          noColor: curNoColor,
           price,
           oldPrice: oldRaw ? Number(oldRaw) : null,
           material: $("pMat").value.trim(),
@@ -1124,18 +1332,19 @@
           colors,
           updatedAt: serverTimestamp(),
         };
+        // نفس القطعة ممكن تتحفظ في أكتر من قسم: لو الكوليكشن بتاعها لقسم تاني من gender القطعة، القطعة بتظهر في القسمين تلقائيًا في الموقع
 
         if (editingId) {
-          await updateDoc(doc(db, "products", editingId), data);
+          await updateDoc(doc(db, "products", editingId), stripUndef(data));
         } else {
-          await addDoc(collection(db, "products"), {
+          await addDoc(collection(db, "products"), stripUndef({
             ...data,
             active: true,
             order: Date.now(),
             createdAt: serverTimestamp(),
-          });
+          }));
         }
-        toast("اتحفظت القطعة", "ok");
+        toast(dup ? `اتحفظت القطعة (تنبيه: الكود ${code} مستخدم كمان في "${dup.name}")` : "اتحفظت القطعة", "ok");
         resetProductForm();
       } finally {
         btn.disabled = false;
@@ -1203,7 +1412,7 @@
           const ids = [...new Set(items.map((i) => i.productId))];
           for (const id of ids) {
             const ps = await tx.get(doc(db, "products", id));
-            if (ps.exists()) prods[id] = ps.data();
+            if (ps.exists()) prods[id] = normStock(ps.data());
           }
         }
 
@@ -1273,7 +1482,7 @@
         if (o.stockDeducted && !keep) {
           for (const pid of [...new Set(items.map((i) => i.productId))]) {
             const ps = await tx.get(doc(db, "products", pid));
-            if (ps.exists()) prods[pid] = ps.data();
+            if (ps.exists()) prods[pid] = normStock(ps.data());
           }
           for (const it of items) {
             const color = (prods[it.productId]?.colors || []).find((c) => c.name === it.colorName);
@@ -1549,18 +1758,38 @@
     async function addCollection() {
       const input = $("colName");
       const name = input.value.trim();
+      const nameEn = ($("colNameEn")?.value || "").trim();
       if (!name) throw new Error("اكتب اسم الكوليكشن");
       if (state.collections.some((c) => c.name.trim() === name))
         throw new Error("الاسم ده موجود قبل كده");
-      await addDoc(collection(db, "collections"), {
+      const ref = await addDoc(collection(db, "collections"), {
         name,
-        gender: $("colGender").value,
+        nameEn,
+        gender: $("colGender").value || "men",
         hidden: false,
         order: Date.now(),
         createdAt: serverTimestamp(),
       });
+      if ($("colPin")?.checked) await saveNav([...navKeys(), "col:" + ref.id]);
       input.value = "";
-      toast("اتضاف الكوليكشن", "ok");
+      if ($("colNameEn")) $("colNameEn").value = "";
+      toast($("colPin")?.checked ? "اتضاف الكوليكشن واتثبّت في الشريط" : "اتضاف الكوليكشن", "ok");
+    }
+
+    async function addSection() {
+      const name = $("secName").value.trim();
+      const nameEn = $("secNameEn").value.trim();
+      if (!name) throw new Error("اكتب اسم القسم");
+      if (secs().some((x) => x.name.trim() === name || (nameEn && x.nameEn && x.nameEn.toLowerCase() === nameEn.toLowerCase())))
+        throw new Error("القسم ده موجود قبل كده");
+      const id = "s" + Date.now().toString(36);
+      const list = [...(state.settings.sections || []), { id, name, nameEn }];
+      const data = { sections: list };
+      if ($("secPin").checked) data.navBar = [...navKeys(), "sec:" + id];
+      await setDoc(doc(db, "settings", "site"), data, { merge: true });
+      $("secName").value = "";
+      $("secNameEn").value = "";
+      toast("اتضاف القسم" + ($("secPin").checked ? " واتثبّت في الشريط" : ""), "ok");
     }
 
     async function addOffer() {
@@ -1590,6 +1819,15 @@
     /* ================= الأحداث ================= */
     const view = $("view");
 
+    view.addEventListener("change", (e) => {
+      // تغيير القسم بيفلتر الكوليكشنات، واختيار كوليكشن بيظبط القسم تلقائيًا
+      if (e.target.id === "pGender") fillCollections();
+      if (e.target.id === "pCol") {
+        const c = state.collections.find((x) => x.id === e.target.value);
+        if (c) $("pGender").value = colSec(c);
+      }
+    });
+
     view.addEventListener("input", (e) => {
 
       if (e.target.id === "thColor") previewTheme(e.target.value);
@@ -1602,6 +1840,7 @@
       const id = e.target.id;
       if (id === "prodForm") safe(saveProduct)();
       else if (id === "colForm") safe(addCollection)();
+      else if (id === "secForm") safe(addSection)();
       else if (id === "offerForm") safe(addOffer)();
       else if (id === "adminForm") safe(addAdmin)();
       else if (id === "setForm") safe(saveSettings)();
@@ -1691,6 +1930,7 @@
           break;
 
         case "addcolor":
+          if (curNoColor) break;
           syncColors();
           colorDraft.push(blankColor());
           renderColors();
@@ -1730,10 +1970,50 @@
 
         case "colEdit": {
           const c = state.collections.find((x) => x.id === id);
-          const name = prompt("اسم الكوليكشن الجديد", c?.name || "");
+          const name = prompt("اسم الكوليكشن الجديد (عربي)", c?.name || "");
           if (name && name.trim()) await updateDoc(doc(db, "collections", id), { name: name.trim() });
+          const en = prompt("الاسم بالإنجليزي (سيبه فاضي لو مش عايز)", c?.nameEn || "");
+          if (en !== null) await updateDoc(doc(db, "collections", id), { nameEn: en.trim() });
           break;
         }
+
+        case "colPin": {
+          const k = "col:" + id;
+          const keys = navKeys();
+          await saveNav(keys.includes(k) ? keys.filter((x) => x !== k) : [...keys, k]);
+          toast(keys.includes(k) ? "اتشال من الشريط" : "اتثبّت في الشريط العلوي", "ok");
+          break;
+        }
+
+        case "navAdd": {
+          const v = $("navAddSel")?.value;
+          if (!v) throw new Error("مفيش عناصر تانية تتضاف");
+          await saveNav([...navKeys(), v]);
+          break;
+        }
+
+        case "navRm": {
+          const keys = navKeys().filter((x) => x !== id);
+          if (!keys.length) throw new Error("لازم يفضل عنصر واحد على الأقل");
+          await saveNav(keys);
+          break;
+        }
+
+        case "navUp":
+        case "navDown": {
+          const keys = navKeys();
+          const i = keys.indexOf(id);
+          const j = act === "navUp" ? i - 1 : i + 1;
+          if (i < 0 || j < 0 || j >= keys.length) break;
+          [keys[i], keys[j]] = [keys[j], keys[i]];
+          await saveNav(keys);
+          break;
+        }
+
+        case "navReset":
+          await saveNav(["men", "women", "all"]);
+          toast("رجع للافتراضي", "ok");
+          break;
 
         case "colHide": {
           await updateDoc(doc(db, "collections", id), { hidden: !b.dataset.val });
@@ -1742,21 +2022,101 @@
 
         case "colGender": {
           const c = state.collections.find((x) => x.id === id);
-          const v = (prompt("القسم: men (رجالي) / women (حريمي) / unisex (للجنسين)", gOf(c)) || "").trim().toLowerCase();
-          if (!GENDER_LBL[v]) throw new Error("اكتب men أو women أو unisex");
-          await updateDoc(doc(db, "collections", id), { gender: v });
+          const names = secs().map((x) => x.name).join(" / ");
+          const v = (prompt(`القسم (اكتب الاسم): ${names}`, secName(colSec(c))) || "").trim();
+          if (!v) break;
+          const sec = sectionOfValue(v, secs());
+          if (!sec || sec === "unisex" || !secs().some((x) => x.id === sec)) throw new Error("اكتب اسم قسم موجود: " + names);
+          const mine = state.products.filter((p) => p.collectionId === id);
+          const batch = writeBatch(db);
+          batch.update(doc(db, "collections", id), { gender: sec });
+          mine.forEach((p) => batch.update(doc(db, "products", p.id), { gender: sec }));   // القطع بتتبع قسم الكوليكشن
+          await batch.commit();
+          toast(`اتنقل لقسم ${secName(sec)}`, "ok");
+          break;
+        }
+
+        case "secFilter":
+          state.secFilter = id;
+          renderList();
+          break;
+
+        case "secEdit": {
+          const cur = secs().find((x) => x.id === id);
+          const name = prompt("اسم القسم (عربي)", cur?.name || "");
+          if (!name || !name.trim()) break;
+          const en = prompt("الاسم بالإنجليزي", cur?.nameEn || "");
+          const list = (state.settings.sections || []).map((x) => (x.id === id ? { ...x, name: name.trim(), nameEn: (en || "").trim() } : x));
+          await setDoc(doc(db, "settings", "site"), { sections: list }, { merge: true });
+          break;
+        }
+
+        case "secDel": {
+          const cols = state.collections.filter((c) => colSec(c) === id);
+          const loose = state.products.filter((p) => !p.collectionId && prodSec(p) === id);
+          if (cols.length || loose.length) throw new Error(`القسم فيه ${cols.length} كوليكشن و${loose.length} قطعة. انقلهم لقسم تاني الأول`);
+          if (!confirm("تحذف القسم؟")) break;
+          const list = (state.settings.sections || []).filter((x) => x.id !== id);
+          await setDoc(doc(db, "settings", "site"), { sections: list, navBar: navKeys().filter((k) => k !== "sec:" + id) }, { merge: true });
+          toast("اتحذف القسم", "ok");
+          break;
+        }
+
+        case "colPromote": {
+          // بيحوّل الكوليكشن لقسم أساسي مستقل: القسم الجديد بنفس الاسم، وقطع الكوليكشن بتنتقل له، والكوليكشن القديم بيتشال
+          const c = state.collections.find((x) => x.id === id);
+          if (!c) throw new Error("الكوليكشن مش موجود");
+          if (secs().some((x) => x.name.trim() === c.name.trim() || (c.nameEn && x.nameEn && x.nameEn.toLowerCase() === c.nameEn.toLowerCase())))
+            throw new Error("فيه قسم بنفس الاسم ده بالفعل");
+          const mine = state.products.filter((p) => p.collectionId === id);
+          if (!confirm(`تحوّل "${c.name}" لقسم أساسي لوحده؟\n\n${mine.length} قطعة هتنتقل للقسم الجديد وهتفضل ظاهرة، والكوليكشن ده هيتشال (القسم بياخد مكانه، وبتقدر تضيف له كوليكشنات جديدة بعد كده).`)) break;
+          const secId = "s" + Date.now().toString(36);
+          const nk = navKeys();
+          const sectionsList = [...(state.settings.sections || []), { id: secId, name: c.name.trim(), nameEn: (c.nameEn || "").trim() }];
+          const navBar = nk.includes("col:" + id) ? nk.map((k) => (k === "col:" + id ? "sec:" + secId : k)) : nk;
+          const ops = [(b) => b.set(doc(db, "settings", "site"), { sections: sectionsList, navBar }, { merge: true })];
+          mine.forEach((p) => ops.push((b) => b.update(doc(db, "products", p.id), {
+            collectionId: null, homeSection: secId, gender: secId, updatedAt: serverTimestamp(),
+          })));
+          for (let i = 0; i < ops.length; i += 400) {
+            const batch = writeBatch(db);
+            ops.slice(i, i + 400).forEach((fn) => fn(batch));
+            await batch.commit();
+          }
+          await deleteDoc(doc(db, "collections", id));
+          state.secFilter = secId;
+          toast(`"${c.name}" بقى قسم أساسي و${mine.length} قطعة اتنقلت له`, "ok");
           break;
         }
 
         case "colDel": {
-          if (!confirm("تحذف الكوليكشن؟ القطع اللي جواه هتفضل بدون كوليكشن.")) break;
-          const batch = writeBatch(db);
-          state.products
-            .filter((p) => p.collectionId === id)
-            .forEach((p) => batch.update(doc(db, "products", p.id), { collectionId: null }));
-          batch.delete(doc(db, "collections", id));
-          await batch.commit();
-          toast("اتحذف الكوليكشن", "ok");
+          // الحذف بيمسح الكوليكشن بس. القطع عمرها ما بتتمسح: بتفضل ظاهرة في الموقع وفي "كل المنتجات"
+          const c = state.collections.find((x) => x.id === id);
+          const mine = state.products.filter((p) => p.collectionId === id);
+          const msg = mine.length
+            ? `تحذف الكوليكشن "${c?.name || ""}" بس؟\n\n${mine.length} قطعة جواه مش هتتحذف، هتفضل ظاهرة في الموقع تحت قسم ${secName(colSec(c))} (قطع مختارة) وفي كل المنتجات.`
+            : `تحذف الكوليكشن "${c?.name || ""}"؟ (فاضي، مفيش قطع جواه)`;
+          if (!confirm(msg)) break;
+          const section = colSec(c);
+          const nk = navKeys();
+          const ops = [];
+          mine.forEach((p) => ops.push((batch) => batch.update(doc(db, "products", p.id), {
+            collectionId: null,
+            homeSection: section,
+            gender: section,
+            updatedAt: serverTimestamp(),
+          })));
+          if (nk.includes("col:" + id)) {
+            ops.push((batch) => batch.set(doc(db, "settings", "site"), { navBar: nk.filter((x) => x !== "col:" + id) }, { merge: true }));
+          }
+          // نقسّم على دفعات (حد Firestore 500 عملية للـ batch). الكوليكشن نفسه بيتمسح آخر حاجة بعد ما القطع تتأمّن.
+          for (let i = 0; i < ops.length; i += 400) {
+            const batch = writeBatch(db);
+            ops.slice(i, i + 400).forEach((fn) => fn(batch));
+            await batch.commit();
+          }
+          await deleteDoc(doc(db, "collections", id));
+          toast(mine.length ? `اتحذف الكوليكشن، و${mine.length} قطعة فضلت ظاهرة` : "اتحذف الكوليكشن", "ok");
           break;
         }
 

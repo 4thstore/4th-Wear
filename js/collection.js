@@ -2,8 +2,9 @@
 // صفحة القطع (كل المنتجات أو كوليكشن معين). كل كارت لينك لصفحة القطعة: product.html?p=...
 // التنقل بين الكوليكشنات (هودي ← جاكيت ...) بيحصل جوه نفس الصفحة من غير ما الصفحة تتحمّل من الأول.
 import { $, esc, money, firstImage, secondImage, observeReveal, setHtml, watchLoad, loadErrorHtml, closePanel } from "./utils.js";
-import { initShell, refreshNav, subscribeProducts, subscribeCollections } from "./shell.js";
+import { initShell, refreshNav, subscribeProducts, subscribeCollections, subscribeSettings } from "./shell.js";
 import { quickHtml } from "./quick.js";
+import { matchesKey, findCollection, SYSTEM, L, sectionsOf } from "./catalog.js";
 
 const params = new URLSearchParams(location.search);
 let collectionId = params.get("c") || "all";
@@ -21,11 +22,15 @@ function start() {
   let collections = [];
   let productsReady = false;
   let collectionsReady = false;
+  let settingsReady = false;
+  let sections = sectionsOf({});
 
   initShell();
 
-  const currentCollection = () =>
-    collectionId === "all" ? null : collections.find(c => c.id === collectionId) || null;
+  // men / women / all أقسام ثابتة. غيرهم بيتدور عليه في الكوليكشنات (id أو slug أو الاسم).
+  const isSystem = () => collectionId === "all" || sections.some(s => s.id === collectionId);
+  const currentCollection = () => (isSystem() ? null : findCollection(collections, collectionId));
+  const keyNow = () => { const col = currentCollection(); return isSystem() ? collectionId : col ? col.id : null; };
 
   // فلتر وترتيب (محلي، من غير ما نلمس Firebase)
   let onlySale = false;
@@ -33,7 +38,8 @@ function start() {
   const isSale = p => Number(p.oldPrice) > Number(p.price);
 
   const visibleProducts = () => {
-    let list = products.filter(p => p.active !== false && (collectionId === "all" || p.collectionId === collectionId));
+    const key = keyNow();
+    let list = key === null ? [] : products.filter(p => p.active !== false && matchesKey(p, key, collections, sections));
     if (onlySale) list = list.filter(isSale);
     if (sortBy === "low") list = [...list].sort((a, b) => Number(a.price) - Number(b.price));
     else if (sortBy === "high") list = [...list].sort((a, b) => Number(b.price) - Number(a.price));
@@ -76,19 +82,22 @@ function start() {
   }
 
   function renderPage() {
-    if (!productsReady || !collectionsReady) return;
+    if (!productsReady || !collectionsReady || !settingsReady) return;
 
     const isAll = collectionId === "all";
     const col = currentCollection();
-    const missing = !isAll && !col;
-    const title = isAll ? "كل المنتجات" : (col ? col.name : "الكوليكشن ده مش موجود");
+    const missing = !isSystem() && !col;
+    const sec = sections.find(s => s.id === collectionId);
+    const sys = SYSTEM[collectionId] || (sec && { label: sec.name, en: sec.nameEn });
+    const title = sys ? sys.label : (col ? col.name : "الكوليكشن ده مش موجود");
+    const docTitle = sys ? L(sys.label, sys.en) : (col ? L(col.name, col.nameEn) : title);
 
     $("#pageTitle").textContent = title;
     $("#crumbName").textContent = title;
     $("#pageSub").textContent = missing
       ? ""
-      : (isAll ? "كل القطع المتاحة في 4th" : "قطع الكوليكشن ده");
-    document.title = `${title} | 4th`;
+      : (isAll ? "كل القطع المتاحة في 4th" : collectionId === "men" ? "قطع الرجالي في 4th" : collectionId === "women" ? "قطع الحريمي في 4th" : sec ? "قطع القسم ده" : "قطع الكوليكشن ده");
+    document.title = `${docTitle} | 4th`;
 
     const list = missing ? [] : visibleProducts();
     const cnt = $("#cpCount");
@@ -113,13 +122,19 @@ function start() {
     renderPage();
   });
 
+  subscribeSettings(s => {
+    sections = sectionsOf(s);
+    settingsReady = true;
+    renderPage();
+  });
+
   subscribeCollections(list => {
     collections = list;
     collectionsReady = true;
     renderPage();
   });
 
-  watchLoad(() => productsReady && collectionsReady, () => {
+  watchLoad(() => productsReady && collectionsReady && settingsReady, () => {
     const grid = $("#productGrid");
     if (grid) setHtml(grid, loadErrorHtml());
   });

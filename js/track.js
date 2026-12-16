@@ -3,7 +3,7 @@
 // - العميل يكتب رقم الطلب والموبايل، أو يفتح اللينك اللي فيه الاتنين (track.html?o=...&p=...).
 // - الطلبات اللي عملها من الجهاز ده بتفضل محفوظة وبتظهر هنا لوحدها، حتى لو قفل الموقع ورجع.
 // - لو الطلب لسه ما اتأكدش، بنعرضه "تم استلام طلبك" من بيانات الجهاز بدل ما نقوله "مفيش حاجة".
-import { $, esc, money, toast, normPhone, PHONE_RE } from "./utils.js";
+import { $, esc, money, toast, normPhone, PHONE_RE, sizeLabel, ONE_SIZE, NO_COLOR } from "./utils.js";
 import { db } from "./firebase.js";
 import { initShell, getMyOrders } from "./shell.js";
 import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -48,7 +48,7 @@ function summaryHtml(data) {
   const rows = items.map(i => `
       <li class="tr-item">
         <b>${esc(i.name)}</b>
-        <span>${esc(i.colorName)} · ${esc(i.size)} × ${Number(i.qty) || 1}</span>
+        <span>${[i.colorName === NO_COLOR ? "" : esc(i.colorName), i.size === ONE_SIZE ? "" : esc(sizeLabel(i.size))].filter(Boolean).join(" · ")}${i.colorName === NO_COLOR && i.size === ONE_SIZE ? "" : " "}× ${Number(i.qty) || 1}</span>
         <em>${money((Number(i.price) || 0) * (Number(i.qty) || 1))}</em>
       </li>`).join("");
   const line = (label, val) => `<div class="tr-line"><span>${label}</span><b>${val}</b></div>`;

@@ -14,6 +14,7 @@ import {
   openPanel, closePanel, openModal, closeModal, closeAll
 } from "./utils.js";
 import { initCart, getCart, clearCart, setCartSettings, syncCart } from "./cart.js";
+import { buildNavItems, realCollections, registerPairs, sectionsOf } from "./catalog.js";
 
 /* ---------- Icons ---------- */
 const SVG = {
@@ -428,6 +429,22 @@ function startLoader() {
 }
 
 /* ---------- Live data ---------- */
+// الكوليكشنات اللي ليها قطع بس هي اللي بتظهر في القايمة وشريط الكوليكشنات (مفيش كوليكشن فاضي)
+const navCollections = () => realCollections(productsReady
+  ? collections.filter(c => products.some(p => p.active !== false && p.collectionId === c.id))
+  : collections, sectionsOf(settings));
+
+// عناصر الشريط العلوي: Mens / Women / All products + أي كوليكشن ثبّتّه من لوحة التحكم (settings/site.navBar)
+const navItems = () => buildNavItems(settings, collections);
+
+// ترجمة أسماء الكوليكشنات الإنجليزي (حقل nameEn) لـ i18n.js
+function registerCollectionNames() {
+  registerPairs([
+    ...collections.map(c => [String(c.name || "").trim(), String(c.nameEn || "").trim()]),
+    ...sectionsOf(settings).filter(x => !x.builtin).map(x => [x.name, x.nameEn])
+  ]);
+}
+
 const byCollectionOrder = (a, b) =>
   (Number(a.order) || 0) - (Number(b.order) || 0) ||
   String(a.name || "").localeCompare(String(b.name || ""), "ar");
@@ -440,6 +457,7 @@ function startListeners() {
     products = rawProducts.filter(p => !hiddenColIds.has(p.collectionId));
     productsReady = true;
     syncCart(products, { prune: !(meta && meta.fromCache) });
+    if (collectionsReady) { renderNav(); renderCats(); }
     if ($("#searchModal").classList.contains("open")) renderSearch();
     emit(productSubs, products);
   }, { where: [["active", "==", true]] });
@@ -451,6 +469,7 @@ function startListeners() {
     const before = products.length;
     products = rawProducts.filter(p => !hiddenColIds.has(p.collectionId));
     collectionsReady = true;
+    registerCollectionNames();
     if (productsReady && products.length !== before) emit(productSubs, products);
     renderNav();
     renderCats();
@@ -460,6 +479,9 @@ function startListeners() {
   listenSettings(s => {
     settings = s;
     settingsReady = true;
+    registerCollectionNames();
+    renderNav();
+    renderCats();
     applyTexts();
     renderSocials();
     renderExtras();
@@ -595,18 +617,21 @@ function renderNav() {
   const nav = $("#sideNav");
   if (!nav) return;
   const info = pageInfo();
-  const allActive = info.isCollection && info.c === "all";
+  const link = (href, active, label) =>
+    `<a href="${href}" class="${active ? "active" : ""}"><span>${esc(label)}</span><span>←</span></a>`;
 
-  let html = `
-    <a href="index.html" class="${info.isHome ? "active" : ""}"><span>الرئيسية</span><span>←</span></a>
-    <a href="collection.html?c=all" class="${allActive ? "active" : ""}"><span>كل المنتجات</span><span>←</span></a>`;
+  let html = link("index.html", info.isHome, "الرئيسية");
 
-  if (collections.length) {
+  // نفس عناصر الشريط العلوي (Mens / Women / All products + المثبّت)
+  const items = navItems();
+  html += items.map(it => link(it.href, info.isCollection && info.c === it.id, it.label)).join("");
+
+  // باقي الكوليكشنات (اللي مش مثبّتة في الشريط) تفضل ظاهرة في القائمة الجانبية
+  const pinned = new Set(items.map(it => it.id));
+  const rest = navCollections().filter(c => !pinned.has(c.id));
+  if (rest.length) {
     html += `<div class="side-label">الكوليكشنات</div>`;
-    html += collections.map(c => {
-      const active = info.isCollection && info.c === c.id;
-      return `<a href="collection.html?c=${encodeURIComponent(c.id)}" class="${active ? "active" : ""}"><span>${esc(c.name)}</span><span>←</span></a>`;
-    }).join("");
+    html += rest.map(c => link(`collection.html?c=${encodeURIComponent(c.id)}`, info.isCollection && info.c === c.id, c.name)).join("");
   }
 
   html += `<div class="side-label">طلباتك</div>
@@ -619,13 +644,9 @@ function renderCats() {
   const list = $("#catList");
   if (!list) return;
   const info = pageInfo();
-
-  const chip = (id, name, active) =>
-    `<a class="cat-chip${active ? " active" : ""}" href="collection.html?c=${encodeURIComponent(id)}">${esc(name)}</a>`;
-
-  list.innerHTML =
-    chip("all", "كل المنتجات", info.isCollection && info.c === "all") +
-    collections.map(c => chip(c.id, c.name, info.isCollection && info.c === c.id)).join("");
+  list.innerHTML = navItems().map(it =>
+    `<a class="cat-chip${info.isCollection && info.c === it.id ? " active" : ""}" href="${it.href}">${esc(it.label)}</a>`
+  ).join("");
   revealActiveChip();
 }
 

@@ -130,6 +130,26 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
+    // زيارات الموقع (إحصائيات): الزائر يكتب سجل واحد بالشكل ده بس، والقراءة/التعديل/الحذف للأدمن بس.
+    // البوت بيقرأها عبر Admin SDK (بيتخطى القواعد) وبس عند طلب الأدمن.
+    function validVisit(d) {
+      return d.keys().hasOnly(['type', 'page', 'productId', 'productName', 'productCode', 'sid', 'createdAt'])
+        && d.type in ['page', 'product']
+        && d.page is string && d.page.size() <= 200
+        && d.sid is string && d.sid.size() >= 8 && d.sid.size() <= 64
+        && d.createdAt == request.time
+        && (d.type == 'page'
+              ? !('productId' in d)
+              : (d.productId is string && d.productId.size() > 0 && d.productId.size() <= 100))
+        && (!('productName' in d) || (d.productName is string && d.productName.size() <= 150))
+        && (!('productCode' in d) || (d.productCode is string && d.productCode.size() <= 50));
+    }
+
+    match /visits/{id} {
+      allow create: if validVisit(request.resource.data);
+      allow read, update, delete: if isAdmin();
+    }
+
     // الطلبات: الزائر يرسل طلب جديد بشكل سليم بس. الأدمن بس يقرأ ويعدل ويحذف.
     match /orders/{id} {
       allow create: if validOrder(request.resource.data, id);

@@ -620,7 +620,7 @@ a.p-card,.p-card{
 }
 .p-card:hover .p-quick,.p-card:focus-within .p-quick{transform:none;opacity:1}
 .q-lbl{flex:0 0 100%;text-align:center;font-size:11px;font-weight:700;color:var(--muted)}
-.q-size{min-width:34px;height:30px;padding:0 8px;border-radius:8px;border:1.5px solid var(--line);color:var(--brown-800);font:800 12.5px var(--f-num);transition:background .2s,color .2s,border-color .2s}
+.q-size{min-width:34px;height:30px;padding:0 8px;white-space:nowrap;border-radius:8px;border:1.5px solid var(--line);color:var(--brown-800);font:800 12.5px var(--f-num);transition:background .2s,color .2s,border-color .2s}
 .q-size:hover{background:var(--brown-800);border-color:var(--brown-800);color:var(--cream-100)}
 @media (hover:none){
   .p-quick{transform:none;opacity:1;inset-inline:6px;bottom:6px;padding:5px;gap:4px;border-radius:10px}
@@ -880,9 +880,9 @@ html[dir="rtl"] .pp-nav svg{transform:scaleX(-1)}
 .pp-swatch:hover{transform:scale(1.1)}
 .pp-swatch.on{border-color:var(--brown-800);box-shadow:0 0 0 4px var(--accent-soft)}
 
-.pp-sizes{display:grid;grid-template-columns:repeat(var(--n,5),minmax(0,1fr));gap:10px}
+.pp-sizes{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:10px}
 .pp-size{display:grid;justify-items:center;gap:2px;padding:12px 6px;border-radius:14px;border:1.5px solid var(--line);background:var(--surface);cursor:pointer;transition:translate .25s var(--ease),border-color .25s,background .25s,color .25s}
-.pp-size b{font:800 16px var(--f-num)}
+.pp-size b{font:800 16px var(--f-num);white-space:nowrap}
 .pp-size small{font:700 11px var(--f-body);color:var(--hi)}
 .pp-size:hover:not(:disabled){border-color:var(--brown-800);translate:0 -2px}
 .pp-size.on{background:var(--brown-800);border-color:var(--brown-800);color:var(--cream-100);box-shadow:0 12px 24px -10px rgba(36,23,16,.6)}
@@ -1028,7 +1028,7 @@ body.pp-sticky-on .to-top{bottom:calc(22px + 66px)}
   .col-card .cap h3{font-size:17px}
   .panel.sidebar{width:90vw}
   .edit-bar{font-size:13px}
-  .pp-sizes{gap:7px}
+  .pp-sizes{gap:7px;grid-template-columns:repeat(auto-fill,minmax(54px,1fr))}
   .pp-size{padding:10px 2px;border-radius:12px}
   .pp-size b{font-size:15px}
   .pp-size small{font-size:10px}
@@ -1052,9 +1052,8 @@ body:has(.panel.open,.modal.open) #langToggle:not(.lang-btn){display:none}
 
 /* ---------- Men / Women sections + More Pieces ---------- */
 .col-stack .gender-sec{display:grid;gap:clamp(28px,5vw,52px)}
-.col-stack .gender-sec + .gender-sec,.col-stack .gender-sec + .more-pieces{margin-top:clamp(48px,8vw,96px);padding-top:clamp(36px,6vw,64px);border-top:1.5px solid var(--line)}
+.col-stack .gender-sec + .gender-sec{margin-top:clamp(48px,8vw,96px);padding-top:clamp(36px,6vw,64px);border-top:1.5px solid var(--line)}
 .col-stack .gender-title{margin:0}
-.col-stack .more-pieces{margin-top:clamp(48px,8vw,96px)}
 
 /* ---------- Cart free-shipping progress ---------- */
 .ship-note{display:grid;gap:8px}

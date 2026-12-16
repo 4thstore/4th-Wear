@@ -4,6 +4,7 @@ import { quickHtml } from "./quick.js";
 import { initShell, subscribeProducts, subscribeCollections, subscribeSettings } from "./shell.js";
 import { $, esc, money, byOrder, coverOf, firstImage, secondImage, observeReveal, setHtml, watchLoad, loadErrorHtml } from "./utils.js";
 import { railHtml, setRailHtml } from "./rail.js";
+import { sectionsOfProduct, inCollection, isSectionCollection, sectionsOf, sectionOfCollection } from "./catalog.js";
 
 let products = [];
 let collections = [];
@@ -21,6 +22,7 @@ subscribeProducts(list => {
 
 subscribeSettings(s => {
   siteSettings = s || {};
+  renderCollections();
   renderFeatured();
   renderReviews();
   renderTicker();
@@ -70,37 +72,43 @@ function renderCollections() {
   if (!grid) return;
   if (!colsReady) return;
 
+  const sections = sectionsOf(siteSettings);
   const active = products.filter(p => p.active !== false);
+  // الكوليكشن اللي اسمه نفس اسم قسم ("حريمي" / "Women"...) هو نفس القسم: مابيظهرش كبلوك فرعي جواه
+  const realCols = collections.filter(c => !isSectionCollection(c, sections));
   const colIds = new Set(collections.map(c => c.id));
   let html = "";
 
-  // قسم الرجالي ثم قسم الحريمي (الكوليكشن "للجنسين" بيظهر في الاتنين)
-  GROUPS.forEach(g => {
-    const cols = collections.filter(c => gOf(c) === g.key || gOf(c) === "unisex");
-    if (!cols.length) return;
-    const blocks = cols.map(c => {
-      const own = active.filter(p => p.collectionId === c.id);
-      // كوليكشن "للجنسين" بيظهر في الاتنين، والقطعة المحددة لقسم معين بتظهر في قسمها بس
-      const list = gOf(c) === "unisex" ? own.filter(p => !p.gender || gOf(p) === "unisex" || gOf(p) === g.key) : own;
-      return colBlock({ ...c, id: c.id }, list);
-    }).join("");
+  // كل قسم لوحده: الكوليكشن بيظهر في قسمه الواحد بس، وقطعه معاه. مفيش تداخل بين الرجالي والحريمي.
+  sections.forEach(sec => {
+    const title = sec.id === "men" ? "قسم الرجالي" : sec.id === "women" ? "قسم الحريمي" : sec.name;
+    const loose = active.filter(p => (!p.collectionId || !colIds.has(p.collectionId))
+      && sectionsOfProduct(p, collections, sections).has(sec.id)
+      && (p.homeSection === sec.id || p.homeSection === "both"));
+    const looseBlock = loose.length ? `
+      <section class="col-block" id="loose-${esc(sec.id)}">
+        <header class="col-head reveal">
+          <h3>قطع مختارة</h3>
+          <span class="col-count">${loose.length} قطعة</span>
+        </header>
+        ${railHtml(loose.map(featCard).join(""), `loose-${sec.id}`, loose.length)}
+      </section>` : "";
+
+    const blocks = looseBlock + realCols
+      .filter(c => sectionOfCollection(c, sections) === sec.id)
+      .map(c => {
+        const list = active.filter(p => inCollection(p, c));
+        return list.length ? colBlock(c, list) : "";   // الكوليكشن الفاضي مابيتعرضش
+      }).join("");
+    if (!blocks) return;
+
     html += `
-      <div class="gender-sec" id="sec-${g.key}">
-        <h2 class="sec-title gender-title">${g.title}</h2>
+      <div class="gender-sec" id="sec-${esc(sec.id)}">
+        <h2 class="sec-title gender-title">${esc(title)}</h2>
         ${blocks}
+        <div class="col-head" style="margin-top:6px"><span></span><a class="col-all" href="collection.html?c=${encodeURIComponent(sec.id)}">عرض الكل</a></div>
       </div>`;
   });
-
-  // قطع مش في أي كوليكشن
-  const loose = active.filter(p => !p.collectionId || !colIds.has(p.collectionId));
-  // القطع اللي في كوليكشن مخفي بتتشال من الشاشة (متفلترة في shell)
-  if (loose.length) {
-    html += `
-      <section class="col-block more-pieces" id="more-pieces">
-        <header class="col-head reveal"><h3>منتجات أخرى</h3><span class="col-count">${loose.length} قطعة</span></header>
-        ${railHtml(loose.map(featCard).join(""), "more-pieces", loose.length)}
-      </section>`;
-  }
 
   if (!html) html = `<div class="empty">الكوليكشنات هتظهر هنا قريب</div>`;
   if (setRailHtml(grid, html)) observeReveal(grid);

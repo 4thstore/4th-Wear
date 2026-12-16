@@ -20,9 +20,16 @@ const PAIRS = [
   ["مفيش قطع عليها خصم دلوقتي.", "No pieces on sale right now."],
   ["إضافة سريعة", "Quick add"],
   ["عرض الكل", "View all"],
+  ["رجالي", "Mens"],
+  ["حريمي", "Women"],
+  ["قطع الرجالي في 4th", "Men's pieces at 4th"],
+  ["قطع الحريمي في 4th", "Women's pieces at 4th"],
+  ["عرض كل الرجالي", "View all Mens"],
+  ["عرض كل الحريمي", "View all Women"],
   ["قسم الرجالي", "Men's Section"],
   ["قسم الحريمي", "Women's Section"],
   ["منتجات أخرى", "More Pieces"],
+  ["قطع مختارة", "Selected Pieces"],
   ["استفسر عبر واتساب", "Ask on WhatsApp"],
   ["المقاس:", "Size:"],
   // ===== عام =====
@@ -323,6 +330,19 @@ for (const [ar, en] of PAIRS) {
   if (!EN_AR.has(en)) EN_AR.set(en, ar);
 }
 
+// ترجمات ديناميكية (أسماء الكوليكشنات الإنجليزي من لوحة التحكم) بتوصل من catalog.js عبر window.__4thPairs
+function absorbPairs() {
+  const q = window.__4thPairs || [];
+  let added = false;
+  for (const [ar, en] of q) {
+    if (!AR_EN.has(ar)) { AR_EN.set(ar, en); added = true; }
+    if (!EN_AR.has(en)) { EN_AR.set(en, ar); added = true; }
+  }
+  window.__4thPairs = [];
+  return added;
+}
+window.addEventListener("i18n:pairs", () => { if (absorbPairs()) walk(document.documentElement); });
+
 const ATTRS = ["placeholder", "title", "aria-label", "alt"];
 
 let current = DEFAULT_LANG;
@@ -489,6 +509,7 @@ function injectUI() {
 }
 
 function init() {
+  absorbPairs();
   applyDocument();
   injectUI();
   updateButton();

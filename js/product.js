@@ -1,13 +1,14 @@
 // js/product.js
 // صفحة القطعة: product.html?p=رقم_القطعة (&color=اسم_اللون)
 // اللينك ده هو اللي بتنزله وتشاركه، ولما حد يدوس عليه بيفتح القطعة على طول.
-import { $, esc, money, imgUrl, firstImage, secondImage, toast, openModal, waNum, watchLoad, loadErrorHtml, WHATSAPP_NUMBER } from "./utils.js";
+import { $, esc, money, imgUrl, firstImage, secondImage, toast, openModal, waNum, watchLoad, loadErrorHtml, WHATSAPP_NUMBER, sizeLabel, isNoSize, ONE_SIZE } from "./utils.js";
 import { railHtml, initRails } from "./rail.js";
 import { sizesFor, db } from "./firebase.js";
 import { initShell, subscribeProducts, subscribeCollections, subscribeSettings } from "./shell.js";
 import { addToCart } from "./cart.js";
 import { doc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { quickHtml } from "./quick.js";
+import { sectionsOfProduct, primaryGender, sectionsOf, sectionName } from "./catalog.js";
 
 initShell();
 document.body.classList.add("pp-page");
@@ -177,9 +178,11 @@ function renderMissing() {
 
 function paintHead(p) {
   const col = collections.find(c => c.id === p.collectionId);
+  const secs = sectionsOf(settings);
+  const pg = col ? "" : primaryGender(p, collections, secs);      // من غير كوليكشن: قسم القطعة
   const a = $("#ppCrumbCol");
-  a.textContent = col ? col.name : "كل المنتجات";
-  a.href = `collection.html?c=${encodeURIComponent(col ? col.id : "all")}`;
+  a.textContent = col ? col.name : pg ? sectionName(pg, secs) : "كل المنتجات";
+  a.href = `collection.html?c=${encodeURIComponent(col ? col.id : pg || "all")}`;
   $("#ppCrumbName").textContent = p.name;
   document.title = `${p.name} | 4th`;
   const setMeta = (sel, attr, val) => {
@@ -251,7 +254,7 @@ function askHref(p) {
   const intro = String(w.message || "").trim();
   const c = getColor(p);
   const img = (() => { const i = c && c.images && c.images[0]; return i ? imgUrl(i, 1200) : ""; })();
-  const msg = `${intro ? intro + "\n" : ""}${p.name}\nكود: ${p.code || "-"}\nالمقاس: ${st.size || "لسه مختارتش"}\nالسعر: ${money(p.price)}\n${window.location.href}${img ? "\n" + img : ""}`;
+  const msg = `${intro ? intro + "\n" : ""}${p.name}\nكود: ${p.code || "-"}\nالمقاس: ${st.size ? sizeLabel(st.size) : "لسه مختارتش"}\nالسعر: ${money(p.price)}\n${window.location.href}${img ? "\n" + img : ""}`;
   return `https://wa.me/${num}?text=${encodeURIComponent(msg)}`;
 }
 
@@ -273,7 +276,7 @@ function renderInfo(p) {
 
   const _c = getColor(p);
   const _im = _c && _c.images && _c.images[0];
-  window.__4thProduct = { name: p.name, size: st.size || "", price: money(p.price), image: _im ? imgUrl(_im, 1200) : "" };
+  window.__4thProduct = { name: p.name, size: st.size && st.size !== ONE_SIZE ? sizeLabel(st.size) : "", price: money(p.price), image: _im ? imgUrl(_im, 1200) : "" };
 
   const color = getColor(p);
   if (!color) {
@@ -282,6 +285,7 @@ function renderInfo(p) {
   }
 
   const colors = p.colors || [];
+  const noSize = isNoSize(p);
   const av = availOf(color);
   const total = sizesFor(p).reduce((n, s) => n + stockOf(color, s), 0);
   const left = st.size ? stockOf(color, st.size) : 0;
@@ -297,7 +301,7 @@ function renderInfo(p) {
       : `<span class="pp-chip ok">متوفر</span>`;
 
   const sg = settings.sizeGuide || {};
-  const hasGuide = !!sg.enabled && Array.isArray(sg.rows) && sg.rows.some(r => r && String(r.size || "").trim());
+  const hasGuide = !noSize && !!sg.enabled && Array.isArray(sg.rows) && sg.rows.some(r => r && String(r.size || "").trim());
 
   const swatches = colors.length > 1
     ? `<div class="pp-opt">
@@ -311,7 +315,7 @@ function renderInfo(p) {
   const sizes = sizesFor(p).map(s => {
     const n = stockOf(color, s);
     const hint = n === 0 ? "خلص" : n <= 3 ? `متبقي ${n}` : "";
-    return `<button type="button" class="pp-size${s === st.size ? " on" : ""}" data-pp="size" data-size="${s}" ${n === 0 ? "disabled" : ""}><b>${s}</b>${hint ? `<small>${hint}</small>` : ""}</button>`;
+    return `<button type="button" class="pp-size${s === st.size ? " on" : ""}" data-pp="size" data-size="${esc(s)}" ${n === 0 ? "disabled" : ""}><b>${esc(sizeLabel(s))}</b>${hint ? `<small>${hint}</small>` : ""}</button>`;
   }).join("");
 
   const descHtml = isEditing()
@@ -350,8 +354,10 @@ function renderInfo(p) {
       </div>`),
     descHtml ? item(3, descHtml) : "",
     swatches ? item(4, swatches) : "",
-    item(5, `<div class="pp-opt">
-        <div class="pp-label"><span>المقاس: <b>${st.size ? esc(st.size) : "-"}</b></span>${hasGuide ? `<button type="button" class="pp-link" data-size-guide>دليل المقاسات</button>` : ""}</div>
+    noSize
+      ? item(5, `<div class="pp-opt"><div class="pp-label"><span>المقاس: <b>${sizeLabel(ONE_SIZE)}</b></span></div></div>`)
+      : item(5, `<div class="pp-opt">
+        <div class="pp-label"><span>المقاس: <b>${st.size ? esc(sizeLabel(st.size)) : "-"}</b></span>${hasGuide ? `<button type="button" class="pp-link" data-size-guide>دليل المقاسات</button>` : ""}</div>
         <div class="pp-sizes" id="ppSizes" style="--n:${sizesFor(p).length}">${sizes}</div>
       </div>`),
     item(6, `<div class="pp-buy">
@@ -413,9 +419,14 @@ function cardHtml(p, i) {
 
 function renderRelated(p) {
   const live = products.filter(x => x.id !== p.id && x.active !== false);
+  const secs = sectionsOf(settings);
+  const mine = sectionsOfProduct(p, collections, secs);
+  const sameCol = x => p.collectionId && x.collectionId === p.collectionId;
+  const sameSec = x => [...sectionsOfProduct(x, collections, secs)].some(g => mine.has(g));
   const list = [
-    ...live.filter(x => x.collectionId === p.collectionId),
-    ...live.filter(x => x.collectionId !== p.collectionId)
+    ...live.filter(sameCol),
+    ...live.filter(x => !sameCol(x) && sameSec(x)),
+    ...live.filter(x => !sameCol(x) && !sameSec(x))
   ].slice(0, 4);
 
   const sec = $("#ppRelated");
@@ -454,7 +465,7 @@ function changeQty(delta) {
   const next = st.qty + delta;
   if (next < 1) return;
   if (next > max) {
-    toast(`المتاح ${max} قطعة بس من المقاس ده`, "err");
+    toast(st.size === ONE_SIZE ? `المتاح ${max} قطعة بس` : `المتاح ${max} قطعة بس من المقاس ده`, "err");
     return;
   }
   st.qty = next;

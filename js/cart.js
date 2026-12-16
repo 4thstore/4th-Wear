@@ -1,5 +1,5 @@
 // js/cart.js
-import { $, $$, esc, money, toast, colorImage } from "./utils.js";
+import { $, $$, esc, money, toast, colorImage, sizeLabel, ONE_SIZE, NO_COLOR } from "./utils.js";
 
 const STORAGE_KEY = "4th_cart_v1";
 
@@ -16,9 +16,15 @@ function loadCart() {
     const raw = localStorage.getItem(STORAGE_KEY);
     const list = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(list)) return [];
-    return list.filter(i =>
-      i && i.key && i.productId && i.colorName && i.size && Number(i.qty) > 0
-    );
+    // لو نفس القطعة/اللون/المقاس اتكرر (بيانات قديمة)، الكميات بتتجمع في سطر واحد
+    const merged = new Map();
+    for (const i of list) {
+      if (!(i && i.key && i.productId && i.colorName && i.size && Number(i.qty) > 0)) continue;
+      const prev = merged.get(i.key);
+      if (prev) prev.qty = Number(prev.qty) + Number(i.qty);
+      else merged.set(i.key, { ...i });
+    }
+    return [...merged.values()];
   } catch (err) {
     console.error("cart load", err);
     return [];
@@ -71,7 +77,7 @@ export function addToCart({ product, color, size, qty = 1 }) {
   const stock = Number(color?.stock?.[size] || 0);
 
   if (stock <= 0) {
-    toast("المقاس ده خلص", "err");
+    toast(size === ONE_SIZE ? "القطعة دي خلصت" : "المقاس ده خلص", "err");
     return false;
   }
 
@@ -80,7 +86,11 @@ export function addToCart({ product, color, size, qty = 1 }) {
   const current = existing ? Number(existing.qty) : 0;
 
   if (current + amount > stock) {
-    toast(`المتاح ${stock} قطعة بس من المقاس ده`, "err");
+    toast(size === ONE_SIZE
+      ? `المتاح ${stock} قطعة بس`
+      : current > 0
+        ? `المتاح ${stock} قطعة بس من المقاس ده (عندك ${current} في السلة)`
+        : `المتاح ${stock} قطعة بس من المقاس ده`, "err");
     return false;
   }
 
@@ -189,7 +199,7 @@ function changeQty(key, delta) {
 
   const stock = stockOfItem(item);
   if (stock !== null && next > stock) {
-    toast(`المتاح ${stock} قطعة بس من المقاس ده`, "err");
+    toast(item.size === ONE_SIZE ? `المتاح ${stock} قطعة بس` : `المتاح ${stock} قطعة بس من المقاس ده`, "err");
     return;
   }
 
@@ -214,8 +224,7 @@ function itemHtml(i, isNew) {
       <div class="ci-info">
         <div class="ci-name">${esc(i.name)}</div>
         <div class="ci-meta">
-          <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(i.colorHex)};margin-inline-end:4px;vertical-align:middle"></span>
-          ${esc(i.colorName)} · ${esc(i.size)}
+          ${i.colorName === NO_COLOR ? "" : `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(i.colorHex)};margin-inline-end:4px;vertical-align:middle"></span>${esc(i.colorName)}`}${i.colorName === NO_COLOR || i.size === ONE_SIZE ? "" : " · "}${i.size === ONE_SIZE ? "" : `<span class="ci-size">${esc(sizeLabel(i.size))}</span>`}
         </div>
         <div class="ci-meta">${money(i.price)}</div>
         <div class="ci-ctrl">

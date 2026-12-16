@@ -1,6 +1,6 @@
 // tracking-on-order: الطلب بيتحفظ مع التتبع في نفس العملية
 // js/firebase.js
-import { normPhone, PHONE_RE } from "./utils.js";
+import { normPhone, PHONE_RE, isNoSize, ONE_SIZE, normStock } from "./utils.js";
 import { notifyTelegram } from "./telegram.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -35,9 +35,20 @@ export const db = (() => {
 
 // مقاسات الهدوم (الافتراضي) ومقاسات الأحذية. كل قطعة ليها sizeType: "apparel" (افتراضي) أو "shoes".
 // المخزون بيتخزّن جوه كل لون: colors[].stock = { "M": 3, "42": 5, ... } بنفس المفاتيح.
-export const SIZES = ["S", "M", "L", "XL", "XXL"];
+// "XXL" هو نفسه 2XL (المفتاح القديم اتساب زي ما هو عشان المخزون والطلبات القديمة)، وبيظهر للعميل "2XL".
+// المقاسات الأساسية بتظهر دايمًا. XS و3XL و4XL و5XL بتظهر بس لو في لون ليهم مخزون، عشان القطع القديمة ماتتغيرش.
+// القطع اللي من غير مقاسات (ساعات / عطور / إكسسوارات) ليها مقاس واحد "ONE" وبتتحدد بـ isNoSize().
+export const BASE_SIZES = ["S", "M", "L", "XL", "XXL"];
+export const EXTRA_SIZES = ["XS", "3XL", "4XL", "5XL"];
+export const SIZES = ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL", "5XL"];
 export const SHOE_SIZES = ["39", "40", "41", "42", "43", "44", "45"];
-export const sizesFor = p => (p && p.sizeType === "shoes" ? SHOE_SIZES : SIZES);
+export const sizesFor = p => {
+  if (isNoSize(p)) return [ONE_SIZE];
+  if (p && p.sizeType === "shoes") return SHOE_SIZES;
+  const cols = (p && p.colors) || [];
+  const has = s => cols.some(c => Number(c && c.stock && c.stock[s]) > 0);
+  return SIZES.filter(s => BASE_SIZES.includes(s) || has(s));
+};
 
 // الأقسام: كل كوليكشن وقطعة ليها gender = "men" | "women" | "unisex" (لو مش متحدد = men)
 // وكل كوليكشن ليه hidden = true لو متخبي عن الموقع.
@@ -76,7 +87,7 @@ export function listen(name, cb, opts = {}) {
     : base;
   return onSnapshot(
     ref,
-    snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() })), { fromCache: snap.metadata.fromCache }),
+    snap => cb(snap.docs.map(d => normStock({ id: d.id, ...d.data() })), { fromCache: snap.metadata.fromCache }),
     err => reportError(name, err)
   );
 }
@@ -279,7 +290,7 @@ async function readFresh(ids) {
     await withTimeout(Promise.all(ids.map(async id => {
       try {
         const s = await getDocFromServer(doc(db, "products", id));
-        if (s.exists()) out.set(id, { id, ...s.data() });
+        if (s.exists()) out.set(id, normStock({ id, ...s.data() }));
       } catch (e) {
         if (e && e.code === "permission-denied") return;
         throw e;
@@ -294,11 +305,18 @@ async function readFresh(ids) {
 function stockProblem(items, fresh) {
   const stockIssues = [];
   const priceIssues = [];
+  // نفس القطعة/اللون/المقاس لو اتكررت في أكتر من سطر، الكميات بتتجمع قبل مقارنتها بالمخزون
+  const need = new Map();
+  for (const it of items) {
+    const k = `${it.productId}|${it.colorName}|${it.size}`;
+    need.set(k, (need.get(k) || 0) + Number(it.qty || 0));
+  }
   for (const it of items) {
     const p = fresh.get(it.productId);
     const color = p && p.active !== false ? (p.colors || []).find(c => c.name === it.colorName) : null;
     const stock = Number(color && color.stock && color.stock[it.size]) || 0;
-    if (!color || stock < Number(it.qty)) {
+    const wanted = need.get(`${it.productId}|${it.colorName}|${it.size}`) || Number(it.qty);
+    if (!color || stock < wanted) {
       stockIssues.push({ name: it.name, colorName: it.colorName, size: it.size, left: color ? stock : 0 });
     } else if ((Number(p.price) || 0) !== Number(it.price)) {
       priceIssues.push({ name: it.name, from: Number(it.price), to: Number(p.price) || 0 });

@@ -31,6 +31,60 @@ export function byOrder(a, b) {
   return (Number(a.order) || 0) - (Number(b.order) || 0);
 }
 
+/* ---------- Sizes (مقاسات) ---------- */
+// مفتاح المقاس للقطع من غير مقاسات (ساعات / عطور / إكسسوارات): colors[].stock = { ONE: 5 }
+export const ONE_SIZE = "ONE";
+
+// الاسم اللي بيظهر للعميل. المفتاح المخزّن "XXL" (قطع قديمة وطلبات قديمة) بيظهر "2XL".
+export function sizeLabel(s) {
+  if (s === ONE_SIZE) return "One Size";
+  if (s === "XXL") return "2XL";
+  return String(s ?? "");
+}
+
+// قطعة من غير مقاسات؟ بتتحدد بأي واحدة من: sizeType = "none" | noSize / sizeExempt / oneSize = true
+// | الفئة/النوع/التاجات فيها ساعة/عطر/إكسسوار (category / type / tags).
+const NOSIZE_RE = /watch|perfume|fragrance|cologne|accessor|wallet|belt|sunglass|ساع[ةات]|عطر|عطور|اكسسوار|إكسسوار|أكسسوار/i;
+// الاسم بنفحصه بكلمات أضيق (عطر / perfume / ساعة...) عشان مانغلطش في قطع هدوم
+const NOSIZE_NAME_RE = /perfume|fragrance|cologne|\bwatch(?!\s*cap)\b|عطر|عطور|ساع[ةات]/i;
+export function isNoSize(p) {
+  if (!p) return false;
+  if (p.noSize === false) return false;               // اتحددت صراحة (من الأدمن) إنها بمقاسات
+  if (p.noSize === true || p.sizeExempt === true || p.oneSize === true) return true;
+  const t = String(p.sizeType || "").toLowerCase();
+  if (t === "none" || t === "nosize" || t === "onesize" || t === "one") return true;
+  if (t === "shoes") return false;
+  // قطع قديمة محفوظة كـ "apparel" بالافتراضي: بنتعرف عليها من الفئة/النوع/التاجات/الاسم
+  const hay = [p.category, p.type, p.productType, ...(Array.isArray(p.tags) ? p.tags : [p.tags])]
+    .filter(Boolean).join(" ");
+  return NOSIZE_RE.test(hay) || NOSIZE_NAME_RE.test(String(p.name || ""));
+}
+
+// قطعة من غير مقاسات مخزونها القديم متسجل تحت S/M/L...: بنجمعه تحت المفتاح ONE (في الذاكرة بس) عشان تظهر متاحة.
+export function normStock(p) {
+  if (!p || !isNoSize(p) || !Array.isArray(p.colors)) return p;
+  return {
+    ...p,
+    colors: p.colors.map(c => {
+      const st = (c && c.stock) || {};
+      if (st.ONE !== undefined) return c;
+      const sum = Object.values(st).reduce((a, v) => a + (Number(v) || 0), 0);
+      return { ...c, stock: { ...st, ONE: sum } };
+    }),
+  };
+}
+
+/* ---------- Colors (قطع من غير ألوان: إكسسوارات...) ---------- */
+// القطعة من غير ألوان ليها لون واحد داخلي اسمه "STD" (بيخزّن الصور والمخزون) ومابيظهرش للعميل.
+export const NO_COLOR = "STD";
+export const isNoColorName = n => n === NO_COLOR;
+export function isNoColor(p) {
+  if (!p) return false;
+  if (p.noColor === true || p.colorExempt === true || p.oneColor === true) return true;
+  const cols = p.colors || [];
+  return cols.length === 1 && cols[0] && cols[0].name === NO_COLOR;
+}
+
 /* ---------- Phone numbers ---------- */
 // الرقم دايمًا string (مش Number/parseInt عشان الصفر اللي في الأول ما يتشالش).
 export const PHONE_RE = /^01[0125]\d{8}$/;
